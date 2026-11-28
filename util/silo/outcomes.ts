@@ -16,6 +16,7 @@
  * A test is its job's name (its suite, a CI shard) and its titles, joined by ` › `.
  */
 
+import type { RunEnvelope } from "./evidence.js";
 import { isEntry } from "@brianjenkins94/util/env";
 
 /** How one test came out once. */
@@ -125,8 +126,9 @@ function verdictOf(outcomes: TestOutcome["outcome"][]): Verdict {
 	return tried.includes("fail") ? "flaky" : "pass";
 }
 
-/** Each test's standing over `runs` (in any order: they're read by `at`). */
-export function standings(runs: CiRun[]): Map<string, TestStanding> {
+/** Each test's standing over `runs` (in any order: they're read by `at`), each test known by `idOf` (its job's name and
+ *  its titles, by default). */
+export function standings(runs: CiRun[], idOf: (job: string, titles: string[]) => string = (job, titles) => [job, ...titles].join(" › ")): Map<string, TestStanding> {
 	const ordered = [...runs].sort((left, right) => left.at.localeCompare(right.at));
 	const verdicts = new Map<string, { "run": CiRun; "verdict": Verdict }[]>();
 	const times = new Map<string, number[]>();
@@ -137,7 +139,7 @@ export function standings(runs: CiRun[]): Map<string, TestStanding> {
 		for (const { jobs } of [...run.attempts].sort((left, right) => left.attempt - right.attempt)) {
 			for (const job of jobs) {
 				for (const test of job.tests) {
-					const id = [job.name, ...test.titles].join(" › ");
+					const id = idOf(job.name, test.titles);
 
 					seen.set(id, [...seen.get(id) ?? [], test.outcome]);
 
@@ -179,6 +181,20 @@ export function standings(runs: CiRun[]): Map<string, TestStanding> {
 	}
 
 	return answer;
+}
+
+/** Each test's standing over the test runs `.silo/runs/` keeps (./evidence `RunEnvelope`'s `tests`), each test known by
+ *  its id (`<file>#<titles>`): wherever a test ran, in the editor or out, by whoever committed its runs. A run is one
+ *  attempt, so nothing here is a flake. */
+export function runStandings(envelopes: readonly RunEnvelope[]): Map<string, TestStanding> {
+	const runs: CiRun[] = envelopes.filter((envelope) => envelope.tests !== undefined).map((envelope) => ({
+		"id": envelope.id,
+		"commit": envelope.commit ?? "",
+		"at": envelope.endedAt,
+		"attempts": [{ "attempt": 1, "jobs": [{ "name": "", "conclusion": envelope.exit === 0 ? "success" : "failure", "tests": (envelope.tests ?? []).map((test) => ({ "titles": [test.id], "outcome": test.outcome, ...test.ms === undefined ? {} : { "ms": test.ms } })) }] }]
+	}));
+
+	return standings(runs, (_job, [id]) => id);
 }
 
 /** What GitHub's API answers of a workflow's runs, and of an attempt's jobs: the fields read here. */
@@ -307,6 +323,19 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(standing.get("tour › b")?.lastFailed?.verdict, "fail", "b failed on its rerun too");
 		assert.equal(standing.get("tour › b")?.runs, 4);
 		assert.equal(standing.get("tour › b")?.ms, 10);
+
+		// From run entries: a test known by its file and titles, wherever it ran; a run with no tests is no test's.
+		const entry = (id: string, at: string, tests: [string, TestOutcome["outcome"]][]): RunEnvelope => ({ "type": "run", "id": id, "title": "node --test a.test.mjs", "entry": "a.test.mjs", "cwd": "", "startedAt": at, "endedAt": at, "exit": tests.some(([, outcome]) => outcome === "fail") ? 1 : 0, "user": "ada", "environment": { "runtime": "node", "engine": "node-24", "os": "macos", "cores": 8, "name": "default" }, "commit": "c" + id, "files": {}, "tests": tests.map(([title, outcome]) => ({ "id": `a.test.mjs#${title}`, "outcome": outcome, "ms": 5 })) });
+		const fromRuns = runStandings([
+			entry("2", "2026-11-02T00:00:00Z", [["sums", "pass"], ["splits", "fail"]]),
+			entry("1", "2026-11-01T00:00:00Z", [["sums", "pass"], ["splits", "pass"]]),
+			entry("3", "2026-11-03T00:00:00Z", [["sums", "pass"], ["splits", "pass"]]),
+			{ ...entry("4", "2026-11-04T00:00:00Z", []), "tests": undefined }
+		]);
+
+		assert.deepEqual([...fromRuns.keys()], ["a.test.mjs#sums", "a.test.mjs#splits"]);
+		assert.deepEqual([fromRuns.get("a.test.mjs#sums")?.runs, fromRuns.get("a.test.mjs#sums")?.streak, fromRuns.get("a.test.mjs#sums")?.lastFailed], [3, { "verdict": "pass", "runs": 3 }, undefined]);
+		assert.deepEqual([fromRuns.get("a.test.mjs#splits")?.streak.runs, fromRuns.get("a.test.mjs#splits")?.lastFailed], [1, { "verdict": "fail", "run": "2", "commit": "c2", "at": "2026-11-02T00:00:00Z" }]);
 
 		console.log("outcomes: ok");
 	})();

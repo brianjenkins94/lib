@@ -39,6 +39,13 @@ export interface Environment {
 	"name": string;
 }
 
+/** A test a run ran, and how it came out. `id` is its file (repo-relative) and its titles, outermost first:
+ *  `<file>#<title> › <title>` (`testId`), so a test is told apart by where it is before its name. */
+export interface RanTest { "id": string; "outcome": "pass" | "fail" | "skip" | "todo"; "ms"?: number }
+
+/** A test's id: its file, repo-relative, then its titles, outermost first. */
+export const testId = (file: string, titles: readonly string[]): string => `${file}#${titles.join(" › ")}`;
+
 /** One run, as `.silo/runs/<user>.jsonl` keeps it. */
 export interface RunEnvelope {
 	"type": "run";
@@ -77,6 +84,10 @@ export interface RunEnvelope {
 	/** Files it ran whose code couldn't be parsed where it ran, so what ran there isn't kept (no evidence): repo-relative
 	 *  path → why. Absent when everything it ran was kept. */
 	"unparsed"?: Record<string, string>;
+	/** A test run's tests (a file run by node:test, in the editor or out), each as it came out: what a test's history is
+	 *  read from (./outcomes `runStandings`). Absent for a run that isn't one; empty for one that ran no test (its file
+	 *  didn't load, say: `exit` says it failed). */
+	"tests"?: RanTest[];
 }
 
 /** A package a run ran: its lockfile integrity (`sha512-…`), when the lockfile has the install. */
