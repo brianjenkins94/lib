@@ -53,6 +53,9 @@ export interface LedgerEntry {
 	"ways"?: string[];
 	"tests"?: string[];
 	"paths"?: string[];
+	/** The part of the program it's in (the user, 2026-11-29: "An area each"): one level above features, declared, and
+	 *  held to what its tests run (`declaredDrift`'s `misplaced`), so it can't drift from the code unseen. */
+	"area"?: string;
 	"until"?: string;
 	"in"?: string;
 	"restore"?: string;
@@ -79,11 +82,14 @@ export interface DriftFacts {
 	 *  `ran`: for a code file, the test files whose tests ran it, from real coverage (./observed `ranByFile`, the last
 	 *  run's reach): what lets several features own it. */
 	"owned"?: { "files": string[]; "ran"?: Record<string, string[]> };
+	/** For each feature, the statements its tests ran that few features' tests did, by the area of the feature whose code
+	 *  they are (./observed `areaReach`, the last run's reach): where its tests say it belongs. */
+	"areas"?: Record<string, Record<string, number>>;
 }
 
 export type DriftCheck = "stopped but present" | "removed but documented" | "experiment expired" | "dead end" | "stale entry" | "lease expired"
 	// (declared features': declaredDrift)
-	| "unplaced way in" | "gone way in" | "placed twice" | "missing path" | "empty feature"
+	| "unplaced way in" | "gone way in" | "placed twice" | "missing path" | "empty feature" | "no area" | "misplaced"
 	// (decision 22)
 	| "unowned file" | "owned twice";
 
@@ -302,17 +308,43 @@ export function declaredFeatures(ledger: Ledger): Declared[] {
 	return Object.entries(ledger).filter(([, entry]) => (entry.what !== undefined || entry.ways !== undefined || entry.tests !== undefined) && entry.status !== "removed" && entry.status !== "stopped");
 }
 
+/** Below this many statements its tests ran that few features' did, a feature's tests don't say where it belongs. */
+export const FEW_TO_PLACE = 20;
+
+/** A declared feature's area against where its tests reach (`reach`: by area, ./observed `areaReach`): none, while others
+ *  have one; or another area's code run more than its own's. */
+function placement(name: string, area: string | undefined, areas: boolean, reach: Record<string, number> | undefined): Drift[] {
+	if (area === undefined) {
+		return areas ? [{ "check": "no area", "entry": name, "message": `"${name}" is in no area`, "code": "nothing", "decision": "give it the `area` its tests run most of" }] : [];
+	}
+
+	const placed = Object.entries(reach ?? {}).filter(([where]) => where !== "(none)").sort(([one, many], [other, more]) => more - many || one.localeCompare(other));
+	const total = placed.reduce((sum, [, count]) => sum + count, 0);
+	const home = reach?.[area] ?? 0;
+	const [most, count] = placed[0] ?? [];
+
+	if (total < FEW_TO_PLACE || most === undefined || most === area || count! <= home) {
+		return [];
+	}
+
+	return [{ "check": "misplaced", "entry": name, "message": `"${name}" is in ${area}, and its tests run more of ${most}'s code (${String(count)} statements few features' tests ran, to ${String(home)} of ${area}'s)`, "code": "test what it does with its own area's code, or move the code it runs to its area", "decision": `put it in ${most}, as its tests show (the last run's reach, \`.silo/last-run/reach.json\`)` }];
+}
+
 /** The declared features' drift from the code, their own first, then the ways in none owns (decision 21: the ledger's are
  *  the source of truth). A repository that declares none isn't held to them.
  *   unplaced way in    a way in no feature owns: new code, or one missed
  *   gone way in        a feature owns a key that isn't found: the code went, moved or was renamed
  *   placed twice       a key two features own
  *   missing path       a feature's path or test that isn't there
- *   empty feature      one that owns no way in and no path: nothing says what it is */
-export function declaredDrift(ledger: Ledger, facts: Pick<DriftFacts, "ways" | "exists">): Drift[] {
+ *   empty feature      one that owns no way in and no path: nothing says what it is
+ *   no area            once a feature names its `area`, one that doesn't
+ *   misplaced          one whose tests run more of another area's code than of its own (`facts.areas`; a feature
+ *                      whose tests ran fewer than FEW such statements isn't told by them) */
+export function declaredDrift(ledger: Ledger, facts: Pick<DriftFacts, "ways" | "exists" | "areas">): Drift[] {
 	const declared = declaredFeatures(ledger);
 	const found: Drift[] = [];
 	const keys = new Set(facts.ways.map((way) => way.key));
+	const areas = declared.some(([name]) => ledger[name]!.area !== undefined);
 	const owners = new Map<string, string[]>();
 
 	if (declared.length === 0) {
@@ -339,6 +371,8 @@ export function declaredDrift(ledger: Ledger, facts: Pick<DriftFacts, "ways" | "
 		if ((feature.ways ?? []).length === 0 && (feature.paths ?? []).length === 0) {
 			found.push({ "check": "empty feature", "entry": name, "message": `${where} owns no way in and no path`, "code": "nothing", "decision": "give it its ways in or its own files, or take it out" });
 		}
+
+		found.push(...placement(name, ledger[name]!.area, areas, facts.areas?.[name]));
 	}
 
 	for (const [key, those] of owners) {
@@ -605,6 +639,19 @@ if (isEntry(import.meta)) {
 			["unplaced way in", "command fresh is in no feature of the ledger (key command|fresh)"]
 		]);
 		assert.deepEqual(declaredDrift({ "a decision": declaring["a decision"]! }, { "ways": declaredWays, "exists": () => false }), []);
+		// Areas: once one feature names its area, each needs one; one whose tests run more of another area's code than of its
+		// own is misplaced, unless they ran too little to tell.
+		const placed = (areas: Record<string, Record<string, number>>, notes: string | null = "Writing"): string[][] => declaredDrift({
+			"Notes": { "status": "active", "why": "w", "since": today, "what": "N.", "paths": ["src/notes.ts"], ...notes === null ? {} : { "area": notes } },
+			"Git": { "status": "active", "why": "w", "since": today, "what": "G.", "paths": ["src/git.ts"], "area": "Sharing" }
+		}, { "ways": [], "exists": () => true, "areas": areas }).map((each) => [each.check, each.message]);
+
+		assert.deepEqual(placed({ "Notes": { "Writing": 25, "Sharing": 5 }, "Git": { "Sharing": 30 } }), []);
+		assert.deepEqual(placed({ "Notes": { "Writing": 5, "Sharing": 25, "(none)": 90 } }), [["misplaced", "\"Notes\" is in Writing, and its tests run more of Sharing's code (25 statements few features' tests ran, to 5 of Writing's)"]]);
+		assert.deepEqual(placed({ "Notes": { "Writing": 2, "Sharing": 15 } }), [], "too few to tell");
+		assert.deepEqual(placed({ "Notes": { "Writing": 20, "Sharing": 20 } }), [], "as many is its own");
+		assert.deepEqual(placed({}, null), [["no area", "\"Notes\" is in no area"]]);
+		assert.deepEqual(declaredDrift({ "Notes": { "status": "active", "why": "w", "since": today, "what": "N.", "paths": ["src/notes.ts"] } }, { "ways": [], "exists": () => true }), [], "a ledger with no areas isn't held to them");
 		// A removal out of what else declares it: narrowed, or removed too when it owned nothing else; tests by what they're in.
 		const narrowed = withoutRemoved({
 			"Gone": { "status": "active", "why": "w", "since": today, "what": "G.", "ways": ["view|a"], "paths": ["src/a.ts"] },

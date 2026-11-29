@@ -179,6 +179,52 @@ export function ranByFile(text: string | undefined): Record<string, string[]> {
 	return Object.fromEntries(Object.entries(record.files).map(([file, { tests }]) => [file, [...new Set(tests.flatMap((index) => (record.tests[index] === undefined ? [] : [record.tests[index].file])))]]));
 }
 
+/** Of the features with tests, the share whose tests may run a statement for it to say where a feature's tests reach:
+ *  what nearly every feature's tests run (a session's boot, the runtime under it) says nothing about any of them. */
+export const FEATURE_RARE = 0.03;
+
+/** Where each feature's tests reach, by area (./ledger `declaredDrift`'s `misplaced`): of the statements in a feature's
+ *  own `paths` its tests ran, those that the tests of at most `limit` features ran, counted for the area of each feature
+ *  whose code they are (`(none)`: one in no area). Tests' own files and code no feature's `paths` hold count for none,
+ *  and a feature none of whose own code the record holds (not instrumented) isn't told: its tests can't say where it is.
+ *  None from a record of version 2 (by file only), or none at all. */
+export function areaReach(ledger: Ledger, text: string | undefined): { "limit": number; "features": Record<string, Record<string, number>> } | undefined {
+	const record = readRecord(text);
+
+	if (record === undefined || Object.values(record.files).every(({ lines }) => lines === undefined)) {
+		return undefined;
+	}
+
+	const live = Object.entries(ledger).filter(([, entry]) => entry.status !== "removed" && entry.status !== "stopped");
+	const holds = (path: string, file: string): boolean => file === path.replace(/\/+$/u, "") || file.startsWith(path.replace(/\/+$/u, "") + "/");
+	const featuresOf = record.tests.map((test) => live.filter(([, entry]) => (entry.tests ?? []).some((path) => holds(path, test.file))).map(([name]) => name));
+	const limit = Math.max(1, Math.ceil(new Set(featuresOf.flat()).size * FEATURE_RARE));
+	const recorded = new Set(live.filter(([, entry]) => (entry.paths ?? []).some((path) => Object.keys(record.files).some((file) => holds(path, file)))).map(([name]) => name));
+	const features: Record<string, Record<string, number>> = {};
+
+	for (const [file, { lines }] of Object.entries(record.files)) {
+		const areas = [...new Set(live.filter(([, entry]) => (entry.paths ?? []).some((path) => holds(path, file))).map(([, entry]) => entry.area ?? "(none)"))];
+
+		for (const ran of areas.length === 0 ? [] : Object.values(lines ?? {})) {
+			const users = new Set(ran.flatMap((index) => featuresOf[index] ?? []));
+
+			if (users.size > limit) {
+				continue;
+			}
+
+			for (const user of [...users].filter((name) => recorded.has(name))) {
+				features[user] ??= {};
+
+				for (const area of areas) {
+					features[user][area] = (features[user][area] ?? 0) + 1;
+				}
+			}
+		}
+	}
+
+	return { "limit": limit, "features": features };
+}
+
 /** Each test's reach against what the ledger declares, those least in their own features' code first. */
 export function observedAgainstDeclared(ledger: Ledger, tests: TestReach[]): Observed {
 	const statementsOf = (test: TestReach): string[] => Object.entries(test.reach).flatMap(([file, statements]) => statements.map((statement) => `${file}\0${JSON.stringify(statement)}`));
@@ -300,6 +346,24 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(ranByLine(JSON.stringify({ "version": 2, "at": today, "tests": [], "files": { "src/a.ts": [] } })), {}, "and has no lines");
 		assert.deepEqual(ranByFile(JSON.stringify({ "version": 1, "tests": [], "reach": {} })), {});
 		assert.deepEqual(ranByFile(undefined), {});
+		// Where each feature's tests reach, by area: what more than one feature's tests ran (boot) says nothing, nor does a
+		// test's own file.
+		const areaLedger: Ledger = {
+			"Notes": { "status": "active", "why": "w", "since": today, "paths": ["src/notes.ts"], "tests": ["test/notes.mjs"], "area": "Writing" },
+			"Git": { "status": "active", "why": "w", "since": today, "paths": ["src/git.ts"], "tests": ["test/git.mjs"], "area": "Sharing" },
+			"Boot": { "status": "active", "why": "w", "since": today, "paths": ["src/boot.ts"], "tests": ["test/boot.mjs"] },
+			"Unrecorded": { "status": "active", "why": "w", "since": today, "paths": ["src/plain.ts"], "tests": ["test/plain.mjs"], "area": "Writing" }
+		};
+		const areaRecord = reachRecord([
+			{ "file": "test/notes.mjs", "name": "n", "reach": { "src/notes.ts": [[1], [2]], "src/git.ts": [[5], [6], [7]], "src/boot.ts": [[1]], "test/notes.mjs": [[1]] } },
+			{ "file": "test/git.mjs", "name": "g", "reach": { "src/git.ts": [[1], [2]], "src/boot.ts": [[1]] } },
+			{ "file": "test/boot.mjs", "name": "b", "reach": { "src/boot.ts": [[1], [2]] } },
+			{ "file": "test/plain.mjs", "name": "p", "reach": { "src/git.ts": [[9]] } }
+		], today);
+
+		assert.deepEqual(areaReach(areaLedger, JSON.stringify(areaRecord)), { "limit": 1, "features": { "Notes": { "Writing": 2, "Sharing": 3 }, "Git": { "Sharing": 2 }, "Boot": { "(none)": 1 } } }, "Unrecorded's own code isn't in the record, so its tests say nothing of where it is");
+		assert.equal(areaReach(areaLedger, JSON.stringify({ "version": 2, "at": today, "tests": [], "files": { "src/a.ts": [] } })), undefined, "by file, it can't tell");
+		assert.equal(areaReach(areaLedger, undefined), undefined);
 		assert.equal(observedText({ "tests": [], "limit": 1, "few": [] }).split("\n")[0], "Each test against the features its file declares, by the statements at most 1 tests ran.");
 	})();
 }
