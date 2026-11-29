@@ -6,8 +6,10 @@
  * Decisions only, not an inventory: a feature nobody decided about isn't in it. An entry is named by people (`"capability
  * engine"`); it says what it is by a way in's key (features.ts': `command|tsval.explore`), by `paths` (files or folders,
  * from the repository's root — most code worth deciding about is reached from a way in rather than being one), or both.
- * Its status: `active` (kept on purpose, `why`), `experiment` (`until` a date), `parked`, `stopped`, or `removed` (a
- * tombstone: `in` the commit that removed it, and the command that would `restore` it).
+ * Its status: `planned` (decided, not built yet: its `tests` are what done means, ./work), `active` (kept on purpose,
+ * `why`), `experiment` (`until` a date), `parked`, `stopped`, or `removed` (a tombstone: `in` the commit that removed it,
+ * and the command that would `restore` it). Features are the unit of work (the user, 2026-11-29: "features are the unit,
+ * derive the rest"): what's to do is ./work's, from this file, the runs and the drift, not written down beside it.
  *
  * Drift, each a finding with both ways out — change the code, or the decision — and the checks that need no reach:
  *   stopped but present      a stopped entry's way in or paths are still there
@@ -36,9 +38,9 @@ import { withoutWayIn } from "./features";
 import { includeByDefault } from "./history";
 import { ledgerPath, unreadable, VERSIONS } from "./layout";
 
-export type LedgerStatus = "active" | "experiment" | "parked" | "stopped" | "removed";
+export type LedgerStatus = "planned" | "active" | "experiment" | "parked" | "stopped" | "removed";
 
-export const STATUSES: LedgerStatus[] = ["active", "experiment", "parked", "stopped", "removed"];
+export const STATUSES: LedgerStatus[] = ["planned", "active", "experiment", "parked", "stopped", "removed"];
 
 /** One decision. `since` is stamped when its status is set. */
 export interface LedgerEntry {
@@ -92,8 +94,8 @@ export type DriftCheck = "stopped but present" | "removed but documented" | "exp
 	| "unplaced way in" | "gone way in" | "placed twice" | "missing path" | "empty feature" | "no area" | "misplaced"
 	// (decision 22)
 	| "unowned file" | "owned twice"
-	// (tasks': ./tasks taskDrift)
-	| "unreadable task" | "unknown feature" | "unknown task" | "foreign test" | "missing test" | "test misses feature";
+	// (./work's: a planned feature its tests show built)
+	| "planned but built";
 
 export interface Drift {
 	"check": DriftCheck;
@@ -270,7 +272,7 @@ export function drift(ledger: Ledger, facts: DriftFacts): Drift[] {
 			found.push({ "check": "lease expired", "entry": name, "message": `"${name}" was kept until ${entry.until} (${entry.why})`, "code": "remove it, then `silo status` it removed", "decision": "keep it a while longer (a later `until`), or for good (no `until`), with why" });
 		}
 
-		if (entry.status !== "removed" && there.length === 0 && (entry.key !== undefined || (entry.paths ?? []).length > 0)) {
+		if (entry.status !== "removed" && entry.status !== "planned" && there.length === 0 && (entry.key !== undefined || (entry.paths ?? []).length > 0)) {
 			found.push({ "check": "stale entry", "entry": name, "message": `"${name}" names ${[entry.key, ...entry.paths ?? []].filter((each) => each !== undefined).join(", ")}, and none of it is there`, "code": "nothing: the code went or moved", "decision": "set it removed (it went), or name where it is now" });
 		}
 	}
@@ -339,6 +341,7 @@ function placement(name: string, area: string | undefined, areas: boolean, reach
  *   placed twice       a key two features own
  *   missing path       a feature's path or test that isn't there
  *   empty feature      one that owns no way in and no path: nothing says what it is
+ *  A planned feature isn't held to the first three: its code isn't there yet (what it names is where it'll be).
  *   no area            once a feature names its `area`, one that doesn't
  *   misplaced          one whose tests run more of another area's code than of its own (`facts.areas`; a feature
  *                      whose tests ran fewer than FEW such statements isn't told by them) */
@@ -355,22 +358,23 @@ export function declaredDrift(ledger: Ledger, facts: Pick<DriftFacts, "ways" | "
 
 	for (const [name, feature] of declared) {
 		const where = `"${name}"`;
+		const planned = ledger[name]!.status === "planned";
 
 		for (const key of feature.ways ?? []) {
 			owners.set(key, [...owners.get(key) ?? [], where]);
 
-			if (!keys.has(key)) {
+			if (!keys.has(key) && !planned) {
 				found.push({ "check": "gone way in", "entry": name, "message": `${where} owns ${key}, and no way in has that key`, "code": "nothing: it went, moved or was renamed", "decision": "take it out of the feature, or put the key it has now" });
 			}
 		}
 
 		for (const path of [...feature.paths ?? [], ...feature.tests ?? []]) {
-			if (!facts.exists(path)) {
+			if (!facts.exists(path) && !planned) {
 				found.push({ "check": "missing path", "entry": name, "message": `${where} names ${path}, and it isn't there`, "code": "nothing: it went or moved", "decision": "take it out of the feature, or name where it is now" });
 			}
 		}
 
-		if ((feature.ways ?? []).length === 0 && (feature.paths ?? []).length === 0) {
+		if ((feature.ways ?? []).length === 0 && (feature.paths ?? []).length === 0 && !planned) {
 			found.push({ "check": "empty feature", "entry": name, "message": `${where} owns no way in and no path`, "code": "nothing", "decision": "give it its ways in or its own files, or take it out" });
 		}
 
@@ -548,6 +552,12 @@ if (isEntry(import.meta)) {
 			["dead end", "command ghost is declared and never registered"],
 			["dead end", "setting run.unread is declared and its code never reads it"]
 		]);
+		// A planned feature's code isn't there yet: nothing of it is stale, missing or gone.
+		const planned = withStatus(ledger, "subtracting", "planned", "next", today, { "what": "Subtracts.", "paths": ["src/subtract.ts"], "tests": ["test/subtract.test.mjs"], "ways": ["command|subtract"] });
+
+		assert.deepEqual(drift(planned, facts).filter((each) => each.entry === "subtracting"), []);
+		assert.deepEqual(declaredDrift(planned, { "ways": facts.ways, "exists": facts.exists }).filter((each) => each.entry === "subtracting"), []);
+		assert.deepEqual(declaredDrift(withStatus(planned, "subtracting", "active", "built", today), { "ways": facts.ways, "exists": facts.exists }).filter((each) => each.entry === "subtracting").map((each) => each.check), ["gone way in", "missing path", "missing path"], "once active, it is");
 		// (the order: entries by name, each's checks; then dead ends by key)
 		assert.deepEqual(drift(ledger, facts).map((each) => each.entry ?? each.check), ["Run with Inputs", "capability engine", "explore", "gone", "dead end", "dead end"]);
 		// A decision names a dead end: it's no longer one.
