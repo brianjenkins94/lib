@@ -167,6 +167,27 @@ export function ranByLine(text: string | undefined): Record<string, Record<numbe
 	return Object.fromEntries(Object.entries(record?.files ?? {}).flatMap(([file, { lines }]) => (lines === undefined ? [] : [[file, Object.fromEntries(Object.entries(lines).map(([line, ran]) => [Number(line), ran.flatMap((index) => record!.tests[index] ?? [])]))]])));
 }
 
+/** For each test in a reach record's `text`, by its id (./evidence `testId`: `<file>#<name>`), the files it ran any of;
+ *  none when there's no record. */
+export function filesRanByTest(text: string | undefined): Map<string, Set<string>> {
+	const record = readRecord(text);
+	const ran = new Map<string, Set<string>>();
+
+	for (const [file, { tests }] of Object.entries(record?.files ?? {})) {
+		for (const index of tests) {
+			const test = record!.tests[index];
+
+			if (test !== undefined) {
+				const id = `${test.file}#${test.name}`;
+
+				ran.set(id, (ran.get(id) ?? new Set()).add(file));
+			}
+		}
+	}
+
+	return ran;
+}
+
 /** For each file in a reach record's `text`, the test files whose tests ran it (./ledger's ownership check's `ran`);
  *  none when there's no record, or it's another version. */
 export function ranByFile(text: string | undefined): Record<string, string[]> {
@@ -342,6 +363,7 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(ranByFile(JSON.stringify(record)), { "src/notes.ts": ["test/notes.mjs"], "src/shared.ts": ["test/git.mjs", "test/notes.mjs"] });
 		assert.deepEqual(ranByLine(JSON.stringify(record))["src/shared.ts"], { "1": [{ "file": "test/git.mjs", "name": "a" }, { "file": "test/git.mjs", "name": "c" }, { "file": "test/notes.mjs", "name": "b" }], "2": [{ "file": "test/git.mjs", "name": "a" }], "4": [{ "file": "test/notes.mjs", "name": "b" }] });
 		assert.deepEqual(testsIn([0, [2, 4], 7]), [0, 2, 3, 4, 7]);
+		assert.deepEqual([...filesRanByTest(JSON.stringify(record))].map(([id, files]) => [id, [...files].sort()]), [["test/notes.mjs#b", ["src/notes.ts", "src/shared.ts"]], ["test/git.mjs#a", ["src/shared.ts"]], ["test/git.mjs#c", ["src/shared.ts"]]]);
 		assert.deepEqual(ranByFile(JSON.stringify({ "version": 2, "at": today, "tests": [{ "file": "test/a.mjs", "name": "t" }], "files": { "src/a.ts": [0] } })), { "src/a.ts": ["test/a.mjs"] }, "a record of version 2 still reads, by file");
 		assert.deepEqual(ranByLine(JSON.stringify({ "version": 2, "at": today, "tests": [], "files": { "src/a.ts": [] } })), {}, "and has no lines");
 		assert.deepEqual(ranByFile(JSON.stringify({ "version": 1, "tests": [], "reach": {} })), {});

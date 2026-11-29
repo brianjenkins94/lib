@@ -91,7 +91,9 @@ export type DriftCheck = "stopped but present" | "removed but documented" | "exp
 	// (declared features': declaredDrift)
 	| "unplaced way in" | "gone way in" | "placed twice" | "missing path" | "empty feature" | "no area" | "misplaced"
 	// (decision 22)
-	| "unowned file" | "owned twice";
+	| "unowned file" | "owned twice"
+	// (tasks': ./tasks taskDrift)
+	| "unreadable task" | "unknown feature" | "unknown task" | "foreign test" | "missing test" | "test misses feature";
 
 export interface Drift {
 	"check": DriftCheck;

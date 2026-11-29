@@ -132,6 +132,9 @@ export const baselinePath = (): string => `${SILO_DIR}/baseline.json`;
 /** The feature ledger (./ledger): decisions about features — shared, one entry a few sorted lines. */
 export const ledgerPath = (): string => `${SILO_DIR}/features.json`;
 
+/** Where tasks are kept, a file each (./tasks): `<folder>/<id>.json`. */
+export const tasksDir = (): string => `${SILO_DIR}/tasks`;
+
 /** What each test ran, as the last coverage read had it (./observed `reachRecord`): shared, so a check can hold the
  *  ledger to real coverage. */
 export const lastRunReachPath = (): string => `${SILO_DIR}/last-run/reach.json`;
