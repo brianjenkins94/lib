@@ -9,6 +9,7 @@
  *              its tests.
  *   failing    a live feature's test whose latest run failed
  *   untested   an active feature that names no tests and doesn't say why (`no tests: …` in its why)
+ *   decision   a question still to decide about it (its `open`): a person's to answer
  *   finding    a check's finding (./ledger's drift, `silo check`'s), on the feature it's about; one about none is the
  *              repository's (a way in or a file no feature owns)
  *
@@ -22,7 +23,7 @@ import { isEntry } from "@brianjenkins94/util/env";
 
 export type PlannedState = "not started" | "under way" | "built";
 
-export type WorkKind = "planned" | "failing" | "untested" | "finding";
+export type WorkKind = "planned" | "failing" | "decision" | "untested" | "finding";
 
 export interface WorkItem {
 	"kind": WorkKind;
@@ -55,7 +56,7 @@ export interface Work {
 	"features": FeatureWork[];
 	/** Findings about no feature. */
 	"repository": WorkItem[];
-	"parked": { "name": string; "why": string; "since": string }[];
+	"parked": { "name": string; "why": string; "since": string; "open"?: string[] }[];
 	"summary": string;
 }
 
@@ -146,6 +147,7 @@ export function workOf(input: { "ledger": Ledger; "exists": (path: string) => bo
 								? "its"
 								: "their"} latest run`,"tests": failing }
 					],
+			...(entry.open ?? []).map((question): WorkItem => ({ "kind": "decision", "says": question })),
 			...planned === undefined
 				? []
 				: [
@@ -211,7 +213,7 @@ export function workOf(input: { "ledger": Ledger; "exists": (path: string) => bo
 		"code": finding.code,
 		"decision": finding.decision
 	}));
-	const parked = Object.entries(ledger).filter(([, entry]) => entry.status === "parked").map(([name, entry]) => ({ "name": name, "why": entry.why, "since": entry.since }));
+	const parked = Object.entries(ledger).filter(([, entry]) => entry.status === "parked").map(([name, entry]) => ({ "name": name, "why": entry.why, "since": entry.since, ...entry.open === undefined ? {} : { "open": entry.open } }));
 
 	return {
 		"features": features,
@@ -226,9 +228,13 @@ function workSummary(features: FeatureWork[], repository: WorkItem[], parked: nu
 	const planned = new Map<PlannedState, number>(["under way", "not started", "built"].map((state) => [state as PlannedState, features.filter((feature) => feature.planned === state).length]));
 	const plannedSaid = [...planned].filter(([, many]) => many > 0).map(([state, many]) => `${String(many)} ${state}`).join(", ");
 	const findings = features.reduce((sum, feature) => sum + feature.items.filter((item) => item.kind === "finding").length, repository.length);
+	const decisions = features.reduce((sum, feature) => sum + feature.items.filter((item) => item.kind === "decision").length, 0);
 	const parts = [
 		count("failing") > 0
 			? `${String(count("failing"))} failing`
+			: "",
+		decisions > 0
+			? `${String(decisions)} to decide`
 			: "",
 		plannedSaid === ""
 			? ""
@@ -315,7 +321,8 @@ if (isEntry(import.meta)) {
 				"why": "w",
 				"since": "2026-11-01",
 				"what": "Logs.",
-				"paths": ["src/log.ts"]
+				"paths": ["src/log.ts"],
+				"open": ["log to a file, or only the console?"]
 			},
 			"Printing": {
 				"status": "active",
@@ -393,7 +400,7 @@ if (isEntry(import.meta)) {
 			[
 				"Logging",
 				"active",
-				["no tests"]
+				["decision", "no tests"]
 			],
 			[
 				"Subtracting",
@@ -418,7 +425,8 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(work.parked, [
 			{ "name": "Graphing", "why": "after the math", "since": "2026-11-20" }
 		]);
-		assert.equal(work.summary, "Work: 1 failing, 4 planned (1 under way, 2 not started, 1 built), 1 untested, 3 findings; 1 parked.");
+		assert.equal(work.summary, "Work: 1 failing, 1 to decide, 4 planned (1 under way, 2 not started, 1 built), 1 untested, 3 findings; 1 parked.");
+		assert.equal(work.features.find((feature) => feature.name === "Logging")!.items[0]!.says, "log to a file, or only the console?");
 		// A planned feature its tests show built is the ledger behind the code; a folder of tests counts each file in it.
 		assert.deepEqual(plannedDrift(ledger, exists, standings).map((each) => [each.check, each.entry]), [
 			["planned but built", "Dividing"]

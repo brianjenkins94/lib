@@ -46,6 +46,10 @@ export const STATUSES: LedgerStatus[] = ["planned", "active", "experiment", "par
 export interface LedgerEntry {
 	"status": LedgerStatus;
 	"why": string;
+	/** Decisions still to make about it, each a question in words (the user, 2026-11-29, on NEXT.md: "Yes, delete it"):
+	 *  where an open decision lives, so it's work (./work) on the feature it's about. Taken out once it's decided, into
+	 *  its `why` or its docs. */
+	"open"?: string[];
 	"since": string;
 	"key"?: string;
 	/** A declared feature's (decision 21): what it's for, where it's told, its ways in, and
@@ -227,7 +231,7 @@ export function ledgerFileDrift(files: LedgerFiles): Drift[] {
 /** A feature's file as it's written: its version and name, then each field in one order (one this silo doesn't know
  *  after, sorted, kept as it was), so a change touches only the lines it changes. */
 export function featureText(name: string, entry: LedgerEntry): string {
-	const order: string[] = ["status", "why", "since", "until", "what", "area", "docs", "key", "ways", "paths", "tests", "in", "restore"];
+	const order: string[] = ["status", "why", "open", "since", "until", "what", "area", "docs", "key", "ways", "paths", "tests", "in", "restore"];
 	const fields = [...order, ...Object.keys(entry).filter((field) => !order.includes(field)).toSorted()];
 
 	return JSON.stringify({ [VERSION_KEY]: VERSIONS.features, "name": name, ...Object.fromEntries(fields.flatMap((field) => {
