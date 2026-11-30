@@ -1,6 +1,6 @@
 /**
  * silo — the feature ledger (pure, zero-dep): what's been decided about a program's features, kept beside its code in
- * `.silo/features.json`, and the drift between those decisions and the code (silo README, *The feature ledger*). Code is
+ * `.silo/features/`, a file a feature (./layout `featurePath`: its name as a file name, the name itself inside), and the drift between those decisions and the code (silo README, *The feature ledger*). Code is
  * easy to add and hard to remove, and a decision that lives in a chat can't be checked; one written here can.
  *
  * Decisions only, not an inventory: a feature nobody decided about isn't in it. An entry is named by people (`"capability
@@ -36,7 +36,7 @@ import { isEntry } from "@brianjenkins94/util/env";
 import { priceOf } from "./cost";
 import { withoutWayIn } from "./features";
 import { includeByDefault } from "./history";
-import { ledgerPath, unreadable, VERSIONS } from "./layout";
+import { featurePath, unreadable, VERSIONS } from "./layout";
 
 export type LedgerStatus = "planned" | "active" | "experiment" | "parked" | "stopped" | "removed";
 
@@ -95,7 +95,9 @@ export type DriftCheck = "stopped but present" | "removed but documented" | "exp
 	// (decision 22)
 	| "unowned file" | "owned twice"
 	// (./work's: a planned feature its tests show built)
-	| "planned but built";
+	| "planned but built"
+	// (the ledger's own files: ledgerFileDrift)
+	| "unreadable feature" | "misnamed feature" | "named twice";
 
 export interface Drift {
 	"check": DriftCheck;
@@ -145,45 +147,99 @@ function ownership(ledger: Ledger, owned: NonNullable<DriftFacts["owned"]>): Dri
 	return found;
 }
 
-/** The ledger in `text` (`.silo/features.json`); empty when there's none or it isn't JSON. Its version is `$version`, a
- *  key no feature is named; of another version than this silo's, it throws (./layout `unreadable`). */
-export function parseLedger(text: string | undefined): Ledger {
+/** A ledger's files: each by its path (`.silo/features/<feature>.json`) with its text. */
+export type LedgerFiles = Iterable<readonly [string, string]>;
+
+/** Where a feature's file says its version. */
+const VERSION_KEY = "$version";
+
+/** One feature's file read: its name and its entry, or why it isn't one. Of another version than this silo's, it throws
+ *  (./layout `unreadable`): it mustn't be read as this silo's, nor written over. */
+function readFeature(path: string, text: string): { "name": string; "entry": LedgerEntry } | string {
 	let parsed: unknown;
 
 	try {
-		parsed = JSON.parse(text ?? "{}");
+		parsed = JSON.parse(text);
 	} catch {
-		return {};
+		return "it isn't JSON";
 	}
 
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-		return {};
+		return "it isn't an object";
 	}
 
-	const { [VERSION_KEY]: stated, ...ledger } = parsed as Record<string, unknown>;
+	const { [VERSION_KEY]: stated, "name": name, ...entry } = parsed as Record<string, unknown>;
 
 	if (stated !== undefined && stated !== VERSIONS.features) {
-		throw unreadable(ledgerPath(), stated, VERSIONS.features);
+		throw unreadable(path, stated, VERSIONS.features);
 	}
 
-	return ledger as Ledger;
+	if (typeof name !== "string" || name === "") {
+		return "it has no name";
+	}
+
+	return STATUSES.includes(entry["status"] as LedgerStatus) ? { "name": name, "entry": entry as unknown as LedgerEntry } : `its status isn't one of ${STATUSES.join(", ")}`;
 }
 
-/** Where the ledger says its version. */
-const VERSION_KEY = "$version";
+/** The ledger in its `files` (`.silo/features/*.json`), each feature by its name; a file that isn't one, or names a
+ *  feature another file already has, is left out (`ledgerFileDrift` says so). None: an empty ledger. */
+export function parseLedger(files: LedgerFiles | undefined): Ledger {
+	const ledger: Ledger = {};
 
-/** The ledger as it's written: its version, then entries sorted by name, each field in one order (one this silo doesn't
- *  know after, sorted, kept as it was), so unrelated changes touch other lines. */
-export function ledgerText(ledger: Ledger): string {
-	const order: string[] = ["status", "why", "since", "until", "what", "docs", "key", "ways", "paths", "tests", "in", "restore"];
-	const fields = (entry: LedgerEntry): string[] => [...order, ...Object.keys(entry).filter((field) => !order.includes(field)).toSorted()];
-	const sorted = Object.fromEntries(Object.keys(ledger).toSorted().map((name) => [name, Object.fromEntries(fields(ledger[name]).flatMap((field) => {
-		const value = (ledger[name] as unknown as Record<string, unknown>)[field];
+	for (const [path, text] of [...files ?? []].toSorted(([one], [other]) => one.localeCompare(other))) {
+		const read = readFeature(path, text);
+
+		if (typeof read !== "string" && ledger[read.name] === undefined) {
+			ledger[read.name] = read.entry;
+		}
+	}
+
+	return Object.fromEntries(Object.entries(ledger).toSorted(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0)));
+}
+
+/** What's wrong with the ledger's files themselves:
+ *   unreadable feature   a file under the folder that isn't a feature's decision (not JSON, no name, no status)
+ *   misnamed feature     a feature's file isn't where its name says (`featurePath`): renamed, and not moved
+ *   named twice          two files with one name: the second is left out */
+export function ledgerFileDrift(files: LedgerFiles): Drift[] {
+	const found: Drift[] = [];
+	const seen = new Map<string, string>();
+
+	for (const [path, text] of [...files].toSorted(([one], [other]) => one.localeCompare(other))) {
+		const read = readFeature(path, text);
+
+		if (typeof read === "string") {
+			found.push({ "check": "unreadable feature", "message": `${path} isn't a feature's decision: ${read}`, "code": "nothing", "decision": "make it one (`name`, `status`, `why`, `since`), or take it out" });
+		} else if (seen.has(read.name)) {
+			found.push({ "check": "named twice", "entry": read.name, "message": `"${read.name}" is in ${seen.get(read.name)!} and ${path}`, "code": "nothing", "decision": "keep it in one" });
+		} else {
+			seen.set(read.name, path);
+
+			if (path !== featurePath(read.name)) {
+				found.push({ "check": "misnamed feature", "entry": read.name, "message": `${path} holds "${read.name}", whose file is ${featurePath(read.name)}`, "code": "nothing", "decision": `move it to ${featurePath(read.name)} (a feature's file is its name), or name it after the file` });
+			}
+		}
+	}
+
+	return found;
+}
+
+/** A feature's file as it's written: its version and name, then each field in one order (one this silo doesn't know
+ *  after, sorted, kept as it was), so a change touches only the lines it changes. */
+export function featureText(name: string, entry: LedgerEntry): string {
+	const order: string[] = ["status", "why", "since", "until", "what", "area", "docs", "key", "ways", "paths", "tests", "in", "restore"];
+	const fields = [...order, ...Object.keys(entry).filter((field) => !order.includes(field)).toSorted()];
+
+	return JSON.stringify({ [VERSION_KEY]: VERSIONS.features, "name": name, ...Object.fromEntries(fields.flatMap((field) => {
+		const value = (entry as unknown as Record<string, unknown>)[field];
 
 		return value === undefined ? [] : [[field, value]];
-	}))]));
+	})) }, undefined, 2) + "\n";
+}
 
-	return JSON.stringify({ [VERSION_KEY]: VERSIONS.features, ...sorted }, undefined, 2) + "\n";
+/** The ledger as files: each feature's path (`featurePath`) and its text (`featureText`). */
+export function ledgerFiles(ledger: Ledger): Map<string, string> {
+	return new Map(Object.entries(ledger).map(([name, entry]) => [featurePath(name), featureText(name, entry)]));
 }
 
 /** `ledger` with `name` set to `status` for `why` — `since` today when its status changes, kept when it doesn't — and any
@@ -389,7 +445,7 @@ export function declaredDrift(ledger: Ledger, facts: Pick<DriftFacts, "ways" | "
 
 	for (const way of facts.ways.toSorted((left, right) => left.key.localeCompare(right.key))) {
 		if (!owners.has(way.key)) {
-			found.push({ "check": "unplaced way in", "message": `${way.facet} ${way.id || way.key} is in no feature of the ledger (key ${way.key})`, "code": "take it out, if nothing needs it", "decision": "put its key in the `ways` of the feature it serves (.silo/features.json), or in a new one" });
+			found.push({ "check": "unplaced way in", "message": `${way.facet} ${way.id || way.key} is in no feature of the ledger (key ${way.key})`, "code": "take it out, if nothing needs it", "decision": "put its key in the `ways` of the feature it serves (.silo/features/), or in a new one" });
 		}
 	}
 
@@ -448,7 +504,8 @@ export interface Removal {
 	"kept": { "file": string; "by": string[] }[];
 	"registrations": string[];
 	"docs": string[];
-	"ledger": string;
+	/** The ledger after it: the feature removed (a tombstone), and what it took out of the others' (`ledgerFiles` writes it). */
+	"ledger": Ledger;
 	"restore"?: string;
 }
 
@@ -515,7 +572,7 @@ export function removalOf(input: { "name": string; "why": string; "key"?: string
 	const named = [key?.slice(key.indexOf("|") + 1), ...paths, ...files].filter((each): each is string => each !== undefined && each !== "");
 	const docs = tracked.filter((file) => file.endsWith(".md") && named.some((each) => mentions(textOf(file) ?? "", each)));
 	const entry = input.ledger[name];
-	const ledger = nothing ? ledgerText(input.ledger) : ledgerText(withStatus(withoutRemoved(input.ledger, name, key === undefined ? [] : [key], [...paths, ...files], input.today), name, "removed", input.why || entry?.why || "removed", input.today, { ...key === undefined ? {} : { "key": key }, "paths": [...new Set([...paths, ...files])], ...restore === undefined ? {} : { "restore": restore } }));
+	const ledger = nothing ? input.ledger : withStatus(withoutRemoved(input.ledger, name, key === undefined ? [] : [key], [...paths, ...files], input.today), name, "removed", input.why || entry?.why || "removed", input.today, { ...key === undefined ? {} : { "key": key }, "paths": [...new Set([...paths, ...files])], ...restore === undefined ? {} : { "restore": restore } });
 
 	return { "nothing": nothing, "price": price, "files": files, "manifests": manifests, "byHand": byHand, "kept": others.kept, "registrations": registrations, "docs": docs, "ledger": ledger, ...restore === undefined ? {} : { "restore": restore } };
 }
@@ -565,17 +622,26 @@ if (isEntry(import.meta)) {
 		// `since` stays while the status does; the written ledger is sorted and stable.
 		assert.equal(withStatus(ledger, "gone", "parked", "later still", "2026-11-01")["gone"].since, today);
 		assert.equal(withStatus(ledger, "gone", "stopped", "no", "2026-11-01")["gone"].since, "2026-11-01");
-		assert.deepEqual(Object.keys(parseLedger(ledgerText(ledger))), ["Run with Inputs", "capability engine", "explore", "gone"]);
+		assert.deepEqual(Object.keys(parseLedger(ledgerFiles(ledger))), ["Run with Inputs", "capability engine", "explore", "gone"]);
+		assert.deepEqual([...ledgerFiles(ledger).keys()], [".silo/features/capability-engine.json", ".silo/features/run-with-inputs.json", ".silo/features/explore.json", ".silo/features/gone.json"]);
 		assert.throws(() => withStatus({}, "x", "experiment", "try", today), /until/u);
 		assert.throws(() => withStatus({}, "x", "maybe" as LedgerStatus, "?", today), /isn't a status/u);
-		assert.deepEqual(parseLedger("not json"), {});
+		assert.deepEqual(parseLedger([[".silo/features/x.json", "not json"]]), {});
+		assert.deepEqual(parseLedger(undefined), {});
 
-		// Its version, first; a field this silo doesn't know kept, after those it does; another version refused.
-		const odd = ledgerText({ "x": { "status": "active", "why": "w", "since": "2026-11-25", "owner": "ada", "ways": ["command|x"] } as LedgerEntry });
-		assert.ok(odd.startsWith('{\n  "$version": 1,'));
-		assert.deepEqual(Object.keys(parseLedger(odd)["x"]), ["status", "why", "since", "ways", "owner"]);
-		assert.deepEqual(Object.keys(parseLedger(odd)), ["x"], "the version isn't a feature");
-		assert.throws(() => parseLedger('{ "$version": 2, "x": {} }'), /features\.json is version 2/u);
+		// A file: its version and name first; a field this silo doesn't know kept, after those it does; another version refused.
+		const odd = featureText("x", { "status": "active", "why": "w", "since": "2026-11-25", "owner": "ada", "ways": ["command|x"] } as LedgerEntry);
+		assert.ok(odd.startsWith('{\n  "$version": 2,\n  "name": "x",'));
+		assert.deepEqual(Object.keys(parseLedger([[".silo/features/x.json", odd]])["x"]!), ["status", "why", "since", "ways", "owner"]);
+		assert.throws(() => parseLedger([[".silo/features/x.json", '{ "$version": 3, "name": "x", "status": "active" }']]), /x\.json is version 3/u);
+		// The files themselves: one that isn't a decision, one where its name doesn't say, one name twice (the first kept).
+		const featureFiles: [string, string][] = [[".silo/features/x.json", odd], [".silo/features/y.json", featureText("x", { "status": "parked", "why": "w", "since": today })], [".silo/features/old-name.json", featureText("New name", { "status": "active", "why": "w", "since": today })], [".silo/features/notes.txt.json", "{}"]];
+		assert.deepEqual(ledgerFileDrift(featureFiles).map((each) => [each.check, each.message]), [
+			["unreadable feature", ".silo/features/notes.txt.json isn't a feature's decision: it has no name"],
+			["misnamed feature", ".silo/features/old-name.json holds \"New name\", whose file is .silo/features/new-name.json"],
+			["named twice", "\"x\" is in .silo/features/x.json and .silo/features/y.json"]
+		]);
+		assert.equal(parseLedger(featureFiles)["x"]!.status, "active");
 		// A lease: kept until a date — once it's passed, decide again.
 		assert.deepEqual(drift(withStatus({}, "export", "active", "kept a while", today, { "paths": ["src/old.ts"], "until": "2026-10-01" }), facts).map((each) => each.check), ["lease expired", "dead end", "dead end"]);
 		assert.deepEqual(drift(withStatus({}, "export", "active", "kept a while", today, { "paths": ["src/old.ts"], "until": "2027-01-01" }), facts).map((each) => each.check), ["dead end", "dead end"]);
@@ -606,19 +672,19 @@ if (isEntry(import.meta)) {
 
 		assert.deepEqual(removalOf({ "name": "Switch", "why": "gone", "paths": ["src/switch.ts"], "ledger": { "Switch": { "status": "active", "why": "w", "since": today, "paths": ["src/switch.ts"] }, "Log": { "status": "active", "why": "w", "since": today, "paths": ["src/log.ts"] } }, "features": new Map(), "graph": logged, "tracked": ["src/switch.ts", "src/log.ts", "src/only.ts"], "textOf": () => "", "head": "abc1234", "today": today }).files, ["src/only.ts", "src/switch.ts"]);
 		// A removal's files that aren't code: those nothing staying names go — but a package.json, a migration, or one another owns.
-		const texts: Record<string, string> = { "rules.txt": "", ".github/workflows/weekly.yml": "run: node weekly (see weekly.yml)", ".github/workflows/ci.yml": "uses: ./.github/workflows/shared.yml", ".github/workflows/shared.yml": "run: cat rules.txt", "both.sql": "", "pkg/package.json": "{}", "pkg/migrations/0001.sql": "", "README.md": ".github/workflows/weekly.yml runs weekly", ".silo/features.json": "weekly.yml" };
+		const texts: Record<string, string> = { "rules.txt": "", ".github/workflows/weekly.yml": "run: node weekly (see weekly.yml)", ".github/workflows/ci.yml": "uses: ./.github/workflows/shared.yml", ".github/workflows/shared.yml": "run: cat rules.txt", "both.sql": "", "pkg/package.json": "{}", "pkg/migrations/0001.sql": "", "README.md": ".github/workflows/weekly.yml runs weekly", ".silo/features/weekly.json": "weekly.yml" };
 		const noCode: DeclarationGraph = { "fingerprints": new Map(), "nodes": () => [], "edges": () => [] };
 		const taking = (owned: string[]): Removal => removalOf({ "name": "weekly", "why": "gone", "paths": owned, "ledger": { "weekly": { "status": "active", "why": "w", "since": today, "what": "W.", "paths": owned }, "other": { "status": "active", "why": "w", "since": today, "what": "O.", "paths": ["both.sql"] } }, "features": new Map(), "graph": noCode, "tracked": Object.keys(texts), "textOf": (file) => texts[file], "head": "abc1234", "today": today });
 		const weekly = taking([".github/workflows/weekly.yml"]);
 
 		assert.deepEqual([weekly.nothing, weekly.files, weekly.docs, weekly.restore], [false, [".github/workflows/weekly.yml"], ["README.md"], "git checkout abc1234 -- .github/workflows/weekly.yml"]);
-		assert.equal(parseLedger(weekly.ledger)["weekly"].status, "removed");
+		assert.equal(weekly.ledger["weekly"]!.status, "removed");
 		// (rules.txt is named by shared.yml, which ci.yml keeps: both stay)
 		const shared = taking([".github/workflows/shared.yml", "rules.txt", "both.sql", "pkg"]);
 
 		assert.deepEqual([shared.nothing, shared.files], [true, []]);
 		assert.deepEqual(shared.kept.toSorted((left, right) => left.file.localeCompare(right.file)), [{ "file": ".github/workflows/shared.yml", "by": [".github/workflows/ci.yml"] }, { "file": "pkg/migrations/0001.sql", "by": [] }, { "file": "pkg/package.json", "by": [] }, { "file": "rules.txt", "by": [".github/workflows/shared.yml"] }]);
-		assert.equal(parseLedger(shared.ledger)["weekly"].status, "active");
+		assert.equal(shared.ledger["weekly"]!.status, "active");
 		// (and once shared.yml goes with it, so does what only it named)
 		delete texts[".github/workflows/ci.yml"];
 		assert.deepEqual(taking([".github/workflows/shared.yml", "rules.txt"]).files, ["rules.txt", ".github/workflows/shared.yml"]);

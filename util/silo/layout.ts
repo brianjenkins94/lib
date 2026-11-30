@@ -12,7 +12,8 @@
  *     evidence/<user>/<env>/<file>.jsonl  SHARED · what one person's runs observed of a file (./evidence)
  *     <collection>/<user>/<file>.jsonl    SHARED · one person's annotations of a file: notes, … (./annotations)
  *     baseline.json                       SHARED · the dependency-capability baseline (derived, regenerated: ./audit)
- *     features.json                       SHARED · the feature ledger: what's been decided about features (./ledger)
+ *     features/<feature>.json             SHARED · the feature ledger, a file a feature: what's been decided about it
+ *                                                  (./ledger)
  *     versions.json                       SHARED · the exact version each dependency loads at, when no lockfile says
  *                                                  (the editor's: each range resolved a week old, kept until it changes)
  *     last-run/reach.json                 SHARED · what each test ran, by file, as the last coverage read had it
@@ -129,8 +130,12 @@ export const annotationsPath = (collection: string, user: string, file: string):
 /** The dependency-capability baseline (./audit). */
 export const baselinePath = (): string => `${SILO_DIR}/baseline.json`;
 
-/** The feature ledger (./ledger): decisions about features — shared, one entry a few sorted lines. */
-export const ledgerPath = (): string => `${SILO_DIR}/features.json`;
+/** The feature ledger (./ledger): decisions about features, shared, a file a feature (`featurePath`), so a feature's
+ *  history is its file's and two people deciding about two features never touch the same file. */
+export const ledgerDir = (): string => `${SILO_DIR}/features`;
+
+/** Where the feature `name`'s decision is kept: its name as a file name (`slug`). */
+export const featurePath = (name: string): string => `${ledgerDir()}/${slug(name) ?? "feature"}.json`;
 
 /** What each test ran, as the last coverage read had it (./observed `reachRecord`): shared, so a check can hold the
  *  ledger to real coverage. */
@@ -145,7 +150,7 @@ export const samplesPath = (file: string): string => `${LOCAL_DIR}/samples/${fil
 /** The version of each file's shape this silo writes and reads (the header). `policy.json` and `last-run/reach.json`
  *  keep theirs as they always have (./policy, ./observed); evidence and annotations name how their spans are made
  *  (`"key": "bablr1"`) instead. A file or line written before it had one is version 1. */
-export const VERSIONS = { "features": 1, "baseline": 1, "runs": 1, "vouches": 1 } as const;
+export const VERSIONS = { "features": 2, "baseline": 1, "runs": 1, "vouches": 1 } as const;
 
 /** Whether `value` (a parsed line or file) is of `version` or none (written before versions): what a reader may read. */
 export function readable(value: unknown, version: number): boolean {
@@ -203,7 +208,8 @@ if (isEntry(import.meta)) {
 		assert.ok(readable({ "test": "a" }, 1));
 		assert.ok(readable({ "version": 1 }, 1));
 		assert.ok(!readable({ "version": 2 }, 1));
-		assert.match(unreadable(".silo/features.json", 2, 1).message, /version 2; this silo reads version 1/u);
+		assert.match(unreadable(".silo/features/saving.json", 3, 2).message, /version 3; this silo reads version 2/u);
+		assert.equal(featurePath("Say \"hi\" to Ada's notes"), ".silo/features/say-hi-to-ada-s-notes.json");
 		assert.deepEqual(Object.keys(versioned({ "packages": {}, "version": 0, "later": true }, 1)), ["version", "packages", "later"]);
 		assert.throws(() => checked(".silo/baseline.json", { "version": 2 }, 1), /baseline\.json is version 2/u);
 	})();
