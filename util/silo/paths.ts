@@ -41,9 +41,9 @@ export function siloPaths(root: string = findRoot(process.cwd())): SiloPaths {
 	};
 }
 
-/** `.silo/`'s two files, as the layout says them, made sure of once per process: `.gitignore` (`/local/` stays on this
- *  machine) and `.gitattributes` (line files merge by line). A person's own lines are kept; only what's missing is
- *  added, the same way the editor does it. */
+/** `.silo/`'s two files, as the layout says them, made sure of once per process: `.gitignore` (everything in git but
+ *  `/local/`, which stays on this machine) and `.gitattributes` (line files merge by line). A person's own lines are
+ *  kept, after silo's, the same way the editor does it. */
 const seeded = new Set<string>();
 
 export async function ensureSiloDir(paths: SiloPaths): Promise<void> {

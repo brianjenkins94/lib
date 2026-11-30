@@ -3,7 +3,7 @@
  * for all of it, so every writer (the editor, the command line, an MCP server) agrees.
  *
  *   .silo/
- *     .gitignore                          `/local/` — what stays on this machine
+ *     .gitignore                          `!*`, `/local/` — everything goes in git but what stays on this machine
  *     .gitattributes                      `*.jsonl merge=union` — line files merge by keeping both sides
  *     policy.json                         SHARED · the contract: rules people wrote and review
  *     policy/<user>.json                  SHARED · one person's rules, layered over the contract
@@ -29,7 +29,7 @@
  * so two people never edit the same file and a merge never conflicts; line files (`.jsonl`) also merge by line across
  * one person's branches. The few files everyone shares — the contract, the derived surfaces — are written sorted, one
  * entry a line, so unrelated changes touch different lines. Whatever is frequent, private (a recorded response can hold
- * secrets) or this machine's own goes under `local/`, which is the only thing `.gitignore` names.
+ * secrets) or this machine's own goes under `local/`, which is the only thing `.gitignore` keeps out.
  *
  * Paths here are repo-relative, with `/`; a Node caller joins them to its root (./paths).
  *
@@ -47,9 +47,12 @@ export const SILO_DIR = ".silo";
 /** What stays on this machine. */
 export const LOCAL_DIR = `${SILO_DIR}/local`;
 
-/** What `.silo/.gitignore` says: `/local/` stays on this machine; everything else goes in git. Anchored: a bare `local/`
- *  would also ignore any folder named `local` deeper down — `evidence/local/`, the evidence of a user named `local`. */
-export const GITIGNORE = "/local/\n";
+/** What `.silo/.gitignore` says: `/local/` stays on this machine; everything else goes in git. `!*` takes `.silo/` out
+ *  from under the repository's own rules, since silo's file names follow what they're about: a feature named for
+ *  coverage is `coverage-….json`, which a `coverage*.json` rule hides, and a note on `debug/tools.ts` is under a
+ *  `debug/` a `[Dd]ebug/` rule hides. Anchored: a bare `local/` would also ignore any folder named `local` deeper down
+ *  — `evidence/local/`, the evidence of a user named `local`. */
+export const GITIGNORE = "!*\n/local/\n";
 
 /** Lines silo seeded once and no longer means, taken out when it seeds: the unanchored `local/`. */
 const RETIRED = new Set(["local/"]);
@@ -67,21 +70,26 @@ export function slug(value: string): string | undefined {
 /** A user as a file name: their slug, or `local` when there's none. */
 const userFile = (user: string): string => slug(user) ?? "local";
 
-/** `existing` with each of `wanted`'s lines it lacks added at the end, and any line silo retired taken out, or undefined
- *  when there's nothing to change. For seeding `.gitignore` and `.gitattributes` without dropping what a person added. */
+/** `existing` with `wanted`'s lines first, in their order, then a person's own lines, any line silo retired taken out; or
+ *  undefined when none is missing and none retired, whatever their order. First, because both files' last matching line
+ *  wins: `/local/` after `!*`, and a person's line after both still has its say. For seeding `.gitignore` and
+ *  `.gitattributes` without dropping what a person added. */
 export function withLines(existing: string, wanted: string): string | undefined {
 	const lines = existing.split(/\r?\n/u);
 	const kept = lines.filter((line) => !RETIRED.has(line.trim()));
+	const ours = wanted.split("\n").filter((line) => line !== "");
 	const have = new Set(kept.map((line) => line.trim()));
-	const missing = wanted.split("\n").filter((line) => line !== "" && !have.has(line));
 
-	if (missing.length === 0 && kept.length === lines.length) {
+	if (ours.every((line) => have.has(line)) && kept.length === lines.length) {
 		return undefined;
 	}
 
-	const text = kept.join("\n");
+	const text = [
+		...ours,
+		...kept.filter((line) => !ours.includes(line.trim()))
+	].join("\n");
 
-	return (text === "" || text.endsWith("\n") ? text : text + "\n") + missing.map((line) => line + "\n").join("");
+	return text.replace(/\n?$/u, "\n");
 }
 
 /** The contract: the rules people wrote and review. */
@@ -192,16 +200,19 @@ if (isEntry(import.meta)) {
 		assert.equal(annotationsPath("Notes", "ada", "src/a.ts"), ".silo/notes/ada/src/a.ts.jsonl");
 		assert.equal(localTracesPath("src/a.ts"), ".silo/local/traces/src/a.ts.jsonl");
 		assert.equal(POLICY_GLOB, "**/.silo/{policy.json,policy/*.json}");
-		assert.ok(GITIGNORE.split("\n").filter(Boolean).every((line) => line === "/local/"), "/local/ is all .gitignore names");
+		assert.deepEqual(GITIGNORE.split("\n").filter(Boolean), ["!*", "/local/"], "everything in git, /local/ out");
 
-		// Seeding keeps a person's lines and adds only what's missing.
-		assert.equal(withLines("", GITIGNORE), "/local/\n");
-		assert.equal(withLines("node_modules", GITIGNORE), "node_modules\n/local/\n");
-		assert.equal(withLines("/local/\n*.log\n", GITIGNORE), undefined, "nothing missing: nothing to write");
+		// Seeding puts silo's lines first and keeps a person's after them.
+		assert.equal(withLines("", GITIGNORE), "!*\n/local/\n");
+		assert.equal(withLines("node_modules", GITIGNORE), "!*\n/local/\nnode_modules\n");
+		assert.equal(withLines("!*\n/local/\n*.log\n", GITIGNORE), undefined, "nothing missing: nothing to write");
+
+		// Before `!*`, `/local/` alone: `!*` goes in before it, not after, where it would let local/ back in.
+		assert.equal(withLines("/local/\n*.log\n", GITIGNORE), "!*\n/local/\n*.log\n");
 
 		// The unanchored `local/` silo once seeded is replaced, a person's lines kept.
-		assert.equal(withLines("local/\n", GITIGNORE), "/local/\n");
-		assert.equal(withLines("*.log\nlocal/\n", GITIGNORE), "*.log\n/local/\n");
+		assert.equal(withLines("local/\n", GITIGNORE), "!*\n/local/\n");
+		assert.equal(withLines("*.log\nlocal/\n", GITIGNORE), "!*\n/local/\n*.log\n");
 		assert.equal(withLines("*.jsonl merge=union\n", GITATTRIBUTES), undefined);
 
 		// A version: none is the first; another isn't this silo's to read.
