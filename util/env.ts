@@ -40,8 +40,8 @@ export function getRuntime() {
 /**
  * Is `meta` (pass `import.meta`) the module Node was started with? The run-guard for a file that is both
  * importable and a CLI: `if (isEntry(import.meta)) { … }`. argv[1] is realpath'd so a bin symlink
- * (`node_modules/.bin/util-serve`) matches its target; a non-file entry (`node -e`, a REPL) is never the
- * entry. `node:fs` comes via `getBuiltinModule` rather than a static import so this module stays
+ * (`node_modules/.bin/util-serve`) matches its target, and a folder (`npx tsx cli`) is its index file; a non-file
+ * entry (`node -e`, a REPL) is never the entry. `node:fs` comes via `getBuiltinModule` rather than a static import so this module stays
  * bundleable for the browser (fido pulls `isBrowser` from here).
  *
  * Bundled as CommonJS, `import.meta` arrives empty or undefined; then the module's file is the bundle's, which is this
@@ -66,6 +66,12 @@ export function isEntry(meta?: { "url"?: string }): boolean {
 		real = fs.realpathSync(entry);
 	} catch {
 		return false;
+	}
+
+	if (fs.statSync(real).isDirectory()) {
+		const folder = url.pathToFileURL(real).href + "/";
+
+		return file.startsWith(folder) && /^index\.[^/]+$/u.test(file.slice(folder.length));
 	}
 
 	return file === url.pathToFileURL(real).href;
