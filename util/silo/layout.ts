@@ -145,7 +145,7 @@ export const ledgerDir = (): string => `${SILO_DIR}/features`;
 /** Where the feature `name`'s decision is kept: its name as a file name (`slug`). */
 export const featurePath = (name: string): string => `${ledgerDir()}/${slug(name) ?? "feature"}.json`;
 
-/** What each test ran, as the last coverage read had it (./observed `reachRecord`): shared, so a check can hold the
+/** What each test ran, as the last coverage read had it (./reach `reachRecord`): shared, so a check can hold the
  *  ledger to real coverage. */
 export const lastRunReachPath = (): string => `${SILO_DIR}/last-run/reach.json`;
 
