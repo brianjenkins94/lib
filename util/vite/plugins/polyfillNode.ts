@@ -33,6 +33,8 @@ function unenvFile(id: string, importer: string | undefined, builtins: ReadonlyS
 /** unenv's globals, as rolldown's `transform.inject` takes them. */
 const GLOBALS = env.inject as Record<string, string | [string, string]>;
 
+const INJECTED = { "rolldownOptions": { "transform": { "inject": GLOBALS } } };
+
 /**
  * Externalize `@external`-annotated dynamic imports (see util/vite/external.ts) that a consuming app may not
  * have installed: installed → let normal resolution bundle it; absent → leave it a harmless unreached runtime
@@ -77,7 +79,11 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 		{
 			"name": "polyfill-node",
 			"enforce": "pre",
-			"config": () => ({ "build": { "rolldownOptions": { "transform": { "inject": GLOBALS } } } }),
+			// (a worker is bundled apart, and Vite runs no worker plugin's `config`: its globals are set here too)
+			"config": () => ({
+				"build": INJECTED,
+				"worker": INJECTED
+			}),
 			"resolveId": (id: string, importer: string | undefined) => unenvFile(id, importer, listed)
 		} as PluginOption
 	];
