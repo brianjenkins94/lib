@@ -139,7 +139,9 @@ export interface Effect {
 	"decided"?: "baseline" | "policy" | "once" | "always" | "refused" | "recorded" | "layer";
 }
 
-/** The user a git config names, as a slug: its `[user]` section's email local part, else its name. */
+/** The user a git config names, as a slug: its `[user]` section's email local part, else its name. GitHub's noreply
+ *  address (`<id>+<login>@users.noreply.github.com`, what the editor records for whoever signed in) names its login, so
+ *  one person is one slug in the editor, in a terminal and in CI (`GITHUB_REPOSITORY_OWNER`). */
 export function userSlug(gitConfig: string): string | undefined {
 	let inUser = false;
 	let email: string | undefined;
@@ -170,7 +172,13 @@ export function userSlug(gitConfig: string): string | undefined {
 		}
 	}
 
-	const source = email === undefined ? name : email.split("@")[0];
+	const noreply = /^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$/u.exec(email ?? "");
+	const local = email === undefined
+		? name
+		: email.split("@")[0];
+	const source = noreply === null
+		? local
+		: noreply[1];
 
 	return source === undefined ? undefined : slug(source);
 }
@@ -1037,6 +1045,10 @@ export function samplesText(samples: Samples[]): string {
 if (isEntry(import.meta)) {
 	void (async function() {
 		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+
+		// One person, one slug: signed in to the editor (GitHub's noreply address), or in a terminal (their own email).
+		assert.equal(userSlug("[user]\n\tname = Ada L\n\temail = 9398474+ada@users.noreply.github.com\n"), "ada");
+		assert.equal(userSlug("[user]\n\tname = Ada L\n\temail = ada@example.com\n"), "ada");
 
 		const run = (id: string, endedAt: string, entry: string, effects?: RunEnvelope["effects"]): RunEnvelope => ({ "type": "run", "id": id, "title": `node ${entry}`, "entry": entry, "cwd": "", "startedAt": endedAt, "endedAt": endedAt, "exit": 0, "user": "ada", "environment": { "runtime": "tsval", "name": "default" }, "files": { [entry]: "0".repeat(40), "lib.js": "1".repeat(40) }, ...effects === undefined ? {} : { "effects": effects } });
 		const runs = parseRuns([
