@@ -17,7 +17,6 @@
  *     versions.json                       SHARED · the exact version each dependency loads at, when no lockfile says
  *                                                  (the editor's: each range resolved a week old, kept until it changes)
  *     reach/<user>.json                   SHARED · what each of one person's tests and ways in last ran, by file (./reach)
- *     last-run/reach.json                 SHARED · the one shared reach before reach/, read until its consumers move
  *     local/                              LOCAL  · this machine's alone, never committed:
  *       runs/<user>.jsonl                   runs too frequent or personal to share (an MCP server's tool calls)
  *       samples/<file>.jsonl                value samples (a real value can hold secrets)
@@ -145,10 +144,6 @@ export const ledgerDir = (): string => `${SILO_DIR}/features`;
 /** Where the feature `name`'s decision is kept: its name as a file name (`slug`). */
 export const featurePath = (name: string): string => `${ledgerDir()}/${slug(name) ?? "feature"}.json`;
 
-/** What each test ran, as the last coverage read had it (./reach `reachRecord`): shared, so a check can hold the
- *  ledger to real coverage. */
-export const lastRunReachPath = (): string => `${SILO_DIR}/last-run/reach.json`;
-
 export const REACH_DIR = `${SILO_DIR}/reach`;
 
 // Where `user`'s tests and ways in keep what each last reached (./reach `reachRecord`, each with when it ran): committed,
@@ -161,8 +156,8 @@ export const localTracesPath = (file: string): string => `${LOCAL_DIR}/traces/${
 /** Where this machine keeps the value samples of `file` (./evidence). */
 export const samplesPath = (file: string): string => `${LOCAL_DIR}/samples/${file}.jsonl`;
 
-/** The version of each file's shape this silo writes and reads (the header). `policy.json` and `last-run/reach.json`
- *  keep theirs as they always have (./policy, ./observed); evidence and annotations name how their spans are made
+/** The version of each file's shape this silo writes and reads (the header). `policy.json` and a person's `reach/<user>.json`
+ *  keep theirs as they always have (./policy, ./reach); evidence and annotations name how their spans are made
  *  (`"key": "bablr1"`) instead. A file or line written before it had one is version 1. */
 export const VERSIONS = { "features": 2, "baseline": 1, "runs": 1, "vouches": 1 } as const;
 
@@ -198,7 +193,6 @@ if (isEntry(import.meta)) {
 		// Each person's files are their own, a folder per kind; machine-only files under local/.
 		assert.equal(userPolicyPath("Ada L"), ".silo/policy/ada-l.json");
 		assert.equal(vouchesPath(""), ".silo/vouches/local.jsonl", "no usable name: `local`");
-		assert.equal(lastRunReachPath(), ".silo/last-run/reach.json");
 		assert.equal(reachPath("Ada L"), ".silo/reach/ada-l.json");
 		assert.equal(runsPath("ada"), ".silo/runs/ada.jsonl");
 		assert.equal(versionsPath(), ".silo/versions.json");
