@@ -16,8 +16,8 @@
  *                                                  (./ledger)
  *     versions.json                       SHARED · the exact version each dependency loads at, when no lockfile says
  *                                                  (the editor's: each range resolved a week old, kept until it changes)
- *     last-run/reach.json                 SHARED · what each test ran, by file, as the last coverage read had it
- *                                                  (./observed)
+ *     reach/<user>.json                   SHARED · what each of one person's tests and ways in last ran, by file (./reach)
+ *     last-run/reach.json                 SHARED · the one shared reach before reach/, read until its consumers move
  *     local/                              LOCAL  · this machine's alone, never committed:
  *       runs/<user>.jsonl                   runs too frequent or personal to share (an MCP server's tool calls)
  *       samples/<file>.jsonl                value samples (a real value can hold secrets)
@@ -149,6 +149,12 @@ export const featurePath = (name: string): string => `${ledgerDir()}/${slug(name
  *  ledger to real coverage. */
 export const lastRunReachPath = (): string => `${SILO_DIR}/last-run/reach.json`;
 
+export const REACH_DIR = `${SILO_DIR}/reach`;
+
+// Where `user`'s tests and ways in keep what each last reached (./reach `reachRecord`, each with when it ran): committed,
+// a file a person, so two people's keeps never touch the same file, and a reader takes each test's latest of everyone's.
+export const reachPath = (user: string): string => `${REACH_DIR}/${userFile(user)}.json`;
+
 /** Where this machine keeps every run of `file` it has, values and all (./traces). */
 export const localTracesPath = (file: string): string => `${LOCAL_DIR}/traces/${file}.jsonl`;
 
@@ -193,6 +199,7 @@ if (isEntry(import.meta)) {
 		assert.equal(userPolicyPath("Ada L"), ".silo/policy/ada-l.json");
 		assert.equal(vouchesPath(""), ".silo/vouches/local.jsonl", "no usable name: `local`");
 		assert.equal(lastRunReachPath(), ".silo/last-run/reach.json");
+		assert.equal(reachPath("Ada L"), ".silo/reach/ada-l.json");
 		assert.equal(runsPath("ada"), ".silo/runs/ada.jsonl");
 		assert.equal(versionsPath(), ".silo/versions.json");
 		assert.equal(runsPath("ada", "local"), ".silo/local/runs/ada.jsonl");

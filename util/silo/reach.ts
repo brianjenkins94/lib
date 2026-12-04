@@ -5,11 +5,12 @@ export type TestRuns = (number | [number, number])[];
 export interface ReachRecord {
 	"version": 3;
 	"at": string;
-	"tests": { "file": string; "name": string }[];
+	// (each test with when the run that reached it ended, where it's known: a reader of several people's takes the latest)
+	"tests": { "file": string; "name": string; "at"?: string }[];
 	"files": Record<string, Record<string, TestRuns>>;
 }
 
-export interface TestReach { "file": string; "name": string; "ran": Record<string, number[]> }
+export interface TestReach { "file": string; "name": string; "at"?: string; "ran": Record<string, number[]> }
 
 function runsOf(indices: number[]): TestRuns {
 	const runs: TestRuns = [];
@@ -49,7 +50,13 @@ export function reachRecord(tests: TestReach[], at: string): ReachRecord {
 	return {
 		"version": 3,
 		"at": at,
-		"tests": sorted.map(({ file, name }) => ({ "file": file, "name": name })),
+		"tests": sorted.map(({ file, name, "at": ended }) => ({
+			"file": file,
+			"name": name,
+			...ended === undefined
+				? {}
+				: { "at": ended }
+		})),
 		"files": Object.fromEntries(Object.entries(files).toSorted(([one], [other]) => one.localeCompare(other)).map(([file, lines]) => [file, Object.fromEntries([...lines].toSorted(([one], [other]) => one - other).map(([line, ran]) => [String(line), runsOf(ran)]))]))
 	};
 }
@@ -90,6 +97,11 @@ if (isEntry(import.meta)) {
 
 	// What's written reads back as each test's lines.
 	assert.deepEqual(testsOf(parseReach(JSON.stringify(record))!).find((test) => test.name === "Tabs › opens a file beside")!.ran, { "src/tabs.ts": [0, 1, 4] });
+
+	// A test keeps when it ran.
+	const ran = { ...tests[0], "at": "2026-12-04T10:00:00.000Z" };
+
+	assert.equal(testsOf(reachRecord([ran], ran.at))[0].at, ran.at);
 
 	// A record of another version isn't read as this one.
 	assert.equal(parseReach(JSON.stringify({ "version": 2, "tests": [] })), undefined);
