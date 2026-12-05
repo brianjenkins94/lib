@@ -20,7 +20,8 @@
  */
 
 import type { WsConsumer } from "./detect.js";
-import { evidencePathFor, localEvidencePathFor, readable, slug, VERSIONS } from "./layout.js";
+import { digest } from "./graph.js";
+import { evidencePathFor, localEvidencePathFor, reachersPathFor, readable, slug, VERSIONS } from "./layout.js";
 import { isEntry } from "@brianjenkins94/util/env";
 
 /** Where a run ran — a coarse class detected automatically, plus a name its user chose (never a fingerprint). */
@@ -570,7 +571,8 @@ interface Observed {
 /** Whether, and how often, a statement ran. */
 /** Whether a statement ran: `ever` is the runs it ran in, `tried` the runs that reported it, ran or not (a strict count:
  *  `runs` fades, and tops out near 29 at a half-life of 20, so a statement that never ran couldn't rest on more). */
-export interface ReachedObservation extends Observed { "kind": "reached"; "tried"?: number }
+// `by` is the keys (reachKey) of the tests and ways in whose latest run in this environment reached the statement.
+export interface ReachedObservation extends Observed { "kind": "reached"; "tried"?: number; "by"?: string[] }
 
 /** What went through a value site (`a?.b`'s `a`, `a ?? b`'s `a`, a parameter, a return): strict counts of values seen,
  *  of nullish ones, and of each type tag (RUNTIME-EVIDENCE.md, the second slice). */
@@ -704,7 +706,8 @@ function fold<Kind extends Observation, Report extends { "span": string }>(kind:
 		if (!reported.has(span)) {
 			const runs = observation.runs * fade;
 
-			if (runs >= FORGOTTEN) {
+			// (one a test reached stays until that test's next run takes it off: reachedBy)
+			if (runs >= FORGOTTEN || ((observation as ReachedObservation).by ?? []).length > 0) {
 				folded.push({ ...observation, "w": observation.w * fade, "runs": runs });
 			}
 		}
@@ -751,6 +754,67 @@ export function foldReached(known: Observation[], reached: { "span": string; "co
 	}));
 }
 
+// A test's or a way in's key on what it reached: short, since a statement can name a hundred.
+export const reachKey = (file: string, name: string): string => digest(`${file}#${name}`).slice(0, 8);
+
+// A test or way in whose latest run in an environment reached code there: when that run ended, and the files it reached,
+// which its next run takes it off. Each environment lists them beside its folder (reachersPath).
+export interface Reacher { "key": string; "file": string; "name": string; "at": string; "files": string[] }
+
+// One run's tests and ways in, put on what they reached of a file: `replaced` (the run's, and any it replaces) come off
+// every statement, and each goes back on the statements it reached now (`reached`, span to keys). Fold the run's
+// coverage in first, so each of those has an observation.
+export function reachedBy(known: Observation[], replaced: ReadonlySet<string>, reached: Record<string, string[]>): Observation[] {
+	return known.map(function(observation) {
+		if (observation.kind !== "reached") {
+			return observation;
+		}
+
+		const { by, ...rest } = observation;
+		const kept = (by ?? []).filter((key) => !replaced.has(key));
+		const now = [...new Set(kept.concat(reached[observation.span] ?? []))].toSorted();
+
+		return now.length > 0
+			? { ...rest, "by": now }
+			: rest;
+	});
+}
+
+export function reachersPath(user: string, environment: Environment): string {
+	return reachersPathFor(user, environmentKey(environment));
+}
+
+// An environment's tests and ways in, a line each. A merge brings both sides' line for a test: its latest run's wins.
+export function parseReachers(text: string): Reacher[] {
+	const byKey = new Map<string, Reacher>();
+
+	for (const line of text.split("\n")) {
+		try {
+			const value = JSON.parse(line) as Partial<Reacher>;
+
+			if (typeof value.key === "string" && typeof value.at === "string" && Array.isArray(value.files) && (byKey.get(value.key)?.at ?? "") < value.at) {
+				byKey.set(value.key, value as Reacher);
+			}
+		} catch { /* not a line of ours */ }
+	}
+
+	return Array.from(byKey.values());
+}
+
+export function reachersText(reachers: Reacher[]): string {
+	return reachers.toSorted((one, other) => one.key.localeCompare(other.key)).map(function(reacher) {
+		const line = {
+			"key": reacher.key,
+			"file": reacher.file,
+			"name": reacher.name,
+			"at": reacher.at,
+			"files": reacher.files.toSorted()
+		};
+
+		return JSON.stringify(line) + "\n";
+	}).join("");
+}
+
 /** One run's value sites of a file, folded in: what went through each site that ran adds to its strict counts, and its
  *  faded weight (values seen). A site that didn't run this time only fades. */
 export function foldValues(known: Observation[], values: { "span": string; "seen": number; "nullish": number; "tags": Record<string, number> }[], run: { "id": string; "at": string }, halfLife = HALF_LIFE_RUNS): Observation[] {
@@ -782,7 +846,7 @@ export function foldBranches(known: Observation[], branches: { "span": string; "
  *  it has reached, so a quick fix's threshold can be held to someone else's evidence too. Time isn't committed: no two
  *  runs' are the same. */
 export type StableObservation = { "span": string; "key": "bablr1"; "runs": number; "claim"?: Claim } & (
-	| { "kind": "reached"; "ran": boolean }
+	| { "kind": "reached"; "ran": boolean; "by"?: string[] }
 	| { "kind": "value"; "tags": string[]; "nullish": boolean }
 	| { "kind": "branch"; "taken": number[] }
 	| { "kind": "purity"; "impure": (keyof PurityCounts)[]; "first"?: PurityObservation["first"]; "unseen"?: string }
@@ -837,7 +901,7 @@ export function stableOf(observations: Observation[]): StableObservation[] {
 
 		switch (observation.kind) {
 			case "reached":
-				return [{ ...base, "kind": "reached", "ran": observation.ever > 0 }];
+				return [{ ...base, "kind": "reached", "ran": observation.ever > 0, ...observation.by === undefined ? {} : { "by": observation.by } }];
 
 			case "value":
 				return [{ ...base, "kind": "value", "tags": Object.keys(observation.tags).filter((tag) => (observation.tags[tag] ?? 0) > 0).sort(), "nullish": observation.nullish > 0 }];
@@ -871,7 +935,7 @@ export function parseStable(text: string): StableObservation[] {
 }
 
 /** The fields a stable line of this silo's writes: any other, on a line it rewrites, is kept. */
-const STABLE_FIELDS = new Set(["span", "key", "runs", "claim", "kind", "ran", "tags", "nullish", "taken", "impure", "first", "unseen"]);
+const STABLE_FIELDS = new Set(["span", "key", "runs", "claim", "kind", "ran", "by", "tags", "nullish", "taken", "impure", "first", "unseen"]);
 
 /** A committed evidence file's text: one stable line per span, sorted by kind and span. Given the file's text before
  *  (`kept`), what this silo doesn't know stays: a line of a kind it doesn't know, as `evidenceText` keeps one, and a
@@ -1135,6 +1199,23 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(stableChanges(committedBefore, committedNow), [{ "span": "b", "kind": "branch", "taken": [0] }, { "span": "v", "kind": "value", "tags": ["null"], "nullish": true }, { "span": "s", "kind": "reached", "ran": true }]);
 		assert.deepEqual(stableChanges(committedNow, committedNow.map((each) => ({ ...each, "runs": 30 }))), [], "more runs of the same: nothing changed");
 		assert.equal((foldPurity(twice, [], { "id": "r3", "at": "2026-10-03T00:00:00.000Z" })[0] as PurityObservation).calls, 6, "a function that didn't run keeps its counts, fading");
+
+		// What tests reached: a run puts its tests on the statements they reached, its next run moves them to what they
+		// reach then, and a statement a test reached outlasts the runs that fade it, until that test runs again.
+		const tabs = reachKey("src/tabs.test.ts", "Tabs › opens a file beside");
+		const find = reachKey("src/find.test.ts", "Find › finds");
+		const first = reachedBy(foldReached([], [{ "span": "open", "count": 1 }, { "span": "split", "count": 1 }], ran(1)), new Set([tabs, find]), { "open": [tabs, find], "split": [tabs] });
+		const faded = Array.from({ "length": 100 }, (_, index) => index + 2).reduce((known, id) => foldReached(known, [{ "span": "open", "count": 1 }], ran(id)), first);
+		const byOf = (known: Observation[]) => Object.fromEntries(stableOf(known).map((each) => [each.span, each.kind === "reached" ? each.by : undefined]));
+
+		assert.deepEqual(byOf(faded), { "open": [find, tabs].toSorted(), "split": [tabs] });
+		assert.deepEqual(byOf(reachedBy(foldReached(faded, [{ "span": "open", "count": 1 }], ran(102)), new Set([tabs]), { "open": [tabs] })), { "open": [find, tabs].toSorted(), "split": undefined }, "split: its test went elsewhere");
+		assert.ok(stableText(stableOf(first)).includes(`"by":${JSON.stringify([find, tabs].toSorted())}`), "the committed line names them");
+
+		// An environment's tests: a merge's two lines for one test read as its latest run's.
+		const reacher = { "key": tabs, "file": "src/tabs.test.ts", "name": "Tabs › opens a file beside", "at": "2026-12-03T10:00:00.000Z", "files": ["src/tabs.ts"] };
+
+		assert.deepEqual(parseReachers(reachersText([reacher]) + reachersText([{ ...reacher, "at": "2026-12-04T10:00:00.000Z", "files": [] }])), [{ ...reacher, "at": "2026-12-04T10:00:00.000Z", "files": [] }]);
 
 		// A function's time in the runs that profiled it: its own and with what it called add up, faded, against how long
 		// the profiles sampled; its callers and callees by name; one a later profile didn't sample only fades.

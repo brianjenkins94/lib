@@ -128,6 +128,10 @@ export function runsPath(user: string, scope: RunScope = "shared"): string {
  *  what was seen (./evidence `stableOf`), so a run that behaves as the ones before changes nothing. */
 export const evidencePathFor = (user: string, environmentKey: string, file: string): string => `${SILO_DIR}/evidence/${userFile(user)}/${environmentKey}/${file}.jsonl`;
 
+// The tests and ways in whose latest run in an environment reached code there (./evidence `Reacher`), beside that
+// environment's folder.
+export const reachersPathFor = (user: string, environmentKey: string): string => `${SILO_DIR}/evidence/${userFile(user)}/${environmentKey}.jsonl`;
+
 /** The same, on this machine only: every count, weight and run behind it, which change with each run. */
 export const localEvidencePathFor = (user: string, environmentKey: string, file: string): string => `${LOCAL_DIR}/evidence/${userFile(user)}/${environmentKey}/${file}.jsonl`;
 
