@@ -780,6 +780,37 @@ export function reachedBy(known: Observation[], replaced: ReadonlySet<string>, r
 	});
 }
 
+// Where a machine with no counts of its own starts a file from: its committed lines, so a fold there keeps which tests
+// reached what. A statement's counts start at the runs it rests on; other kinds start over.
+export function fromStable(stable: StableObservation[]): Observation[] {
+	return stable.flatMap(function(line): Observation[] {
+		if (line.kind !== "reached") {
+			return [];
+		}
+
+		return [
+			{
+				"span": line.span,
+				"key": line.key,
+				"kind": "reached",
+				"w": line.ran
+					? line.runs
+					: 0,
+				"runs": line.runs,
+				"ever": line.ran
+					? line.runs
+					: 0,
+				"tried": line.runs,
+				"lastRun": "",
+				"lastAt": "",
+				...line.by === undefined
+					? {}
+					: { "by": line.by }
+			}
+		];
+	});
+}
+
 export function reachersPath(user: string, environment: Environment): string {
 	return reachersPathFor(user, environmentKey(environment));
 }
@@ -1211,6 +1242,7 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(byOf(faded), { "open": [find, tabs].toSorted(), "split": [tabs] });
 		assert.deepEqual(byOf(reachedBy(foldReached(faded, [{ "span": "open", "count": 1 }], ran(102)), new Set([tabs]), { "open": [tabs] })), { "open": [find, tabs].toSorted(), "split": undefined }, "split: its test went elsewhere");
 		assert.ok(stableText(stableOf(first)).includes(`"by":${JSON.stringify([find, tabs].toSorted())}`), "the committed line names them");
+		assert.deepEqual(byOf(reachedBy(foldReached(fromStable(parseStable(stableText(stableOf(first)))), [{ "span": "open", "count": 1 }], ran(2)), new Set([find]), { "open": [find] })), { "open": [find, tabs].toSorted(), "split": [tabs] }, "a machine with no counts of its own keeps what others reached");
 
 		// An environment's tests: a merge's two lines for one test read as its latest run's.
 		const reacher = { "key": tabs, "file": "src/tabs.test.ts", "name": "Tabs › opens a file beside", "at": "2026-12-03T10:00:00.000Z", "files": ["src/tabs.ts"] };
