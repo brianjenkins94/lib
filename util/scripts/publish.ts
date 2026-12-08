@@ -27,10 +27,32 @@ const distDirectory = path.join(__root, "docs");
 // the published name is `@<owner>/<pkg>`, and a missing var silently shipped `@undefined/util`. CI gets
 // GITHUB_REPOSITORY_OWNER from Actions; a local run must set it (`GITHUB_REPOSITORY_OWNER=brianjenkins94`).
 const config = juvy({
-	"workspaces": { "format": Array, "default": [], "positional": "rest", "env": false, "doc": "Workspaces to build + publish (default: every git-tracked publishable workspace)." },
-	"owner": { "format": String, "required": true, "env": "GITHUB_REPOSITORY_OWNER", "doc": "Scope of the published name, `@<owner>/<pkg>` ($GITHUB_REPOSITORY_OWNER — locally, e.g. GITHUB_REPOSITORY_OWNER=brianjenkins94)." },
-	"npmToken": { "format": String, "default": "", "env": "NPM_TOKEN", "sensitive": true, "doc": "npm publish token ($NPM_TOKEN); empty → GitHub-Pages tarball only, no npm publish." },
-	"release": { "format": String, "default": "", "env": "RELEASE_WORKSPACES", "doc": "Workspaces to release in CI, as comma/space-separated globs (`*` spans one path segment, e.g. `packages/*`; `.` is the repo root) ($RELEASE_WORKSPACES). In CI, only these publish." }
+	"workspaces": {
+		"format": Array,
+		"default": [],
+		"positional": "rest",
+		"env": false,
+		"doc": "Workspaces to build + publish (default: every git-tracked publishable workspace)."
+	},
+	"owner": {
+		"format": String,
+		"required": true,
+		"env": "GITHUB_REPOSITORY_OWNER",
+		"doc": "Scope of the published name, `@<owner>/<pkg>` ($GITHUB_REPOSITORY_OWNER — locally, e.g. GITHUB_REPOSITORY_OWNER=brianjenkins94)."
+	},
+	"npmToken": {
+		"format": String,
+		"default": "",
+		"env": "NPM_TOKEN",
+		"sensitive": true,
+		"doc": "npm publish token ($NPM_TOKEN); empty → GitHub-Pages tarball only, no npm publish."
+	},
+	"release": {
+		"format": String,
+		"default": "",
+		"env": "RELEASE_WORKSPACES",
+		"doc": "Workspaces to release in CI, as comma/space-separated globs (`*` spans one path segment, e.g. `packages/*`; `.` is the repo root) ($RELEASE_WORKSPACES). In CI, only these publish."
+	}
 });
 
 /** One released package on the generated Pages index. */
@@ -43,7 +65,14 @@ interface IndexEntry {
 	"released"?: string;
 }
 
-const escapeHtml = (text: string): string => text.replace(/[&<>"]/gu, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[character] ?? character);
+function escapeHtml(text: string): string {
+	return text.replace(/[&<>"]/gu, (character) => ({
+		"&": "&amp;",
+		"<": "&lt;",
+		">": "&gt;",
+		"\"": "&quot;"
+	})[character] ?? character);
+}
 
 /**
  * The generated Pages index for a site with no page of its own: per released package, its current release
@@ -51,13 +80,17 @@ const escapeHtml = (text: string): string => text.replace(/[&<>"]/gu, (character
  */
 function indexPage(owner: string, repo: string, entries: IndexEntry[]): string {
 	const releases = `https://github.com/${owner}/${repo}/releases`;
-	const packages = [...entries].sort((left, right) => (left.workspace < right.workspace ? -1 : 1)).map(function({ workspace, name, description, decision, released }) {
+	const packages = [...entries].sort((left, right) => (left.workspace < right.workspace
+		? -1
+		: 1)).map(function({ workspace, name, description, decision, released }) {
 		const current = released === undefined
 			? "none yet &mdash; tracks main"
 			: `<a href="${releases}/tag/${encodeURIComponent(released)}"><code>${escapeHtml(released.slice(tagPrefix(workspace).length))}</code></a>`;
 
 		return `
-	<h2><code>${escapeHtml(name)}</code></h2>${description === undefined ? "" : `
+	<h2><code>${escapeHtml(name)}</code></h2>${description === undefined
+		? ""
+		: `
 	<p class="muted">${escapeHtml(description)}</p>`}
 	<ul>
 		<li><a href="${workspace}@latest.tgz">Current release</a> &mdash; ${current}</li>
@@ -112,7 +145,9 @@ if (isEntry(import.meta)) {
 
 	// Bad or missing inputs abort BEFORE any build runs. A hard exit is safe here — nothing is in flight yet;
 	// the `exitCode`-only rule at the bottom exists because tarball streams are.
-		process.stderr.write((error instanceof Error ? error.message : String(error)) + "\nRun with --help for the inputs.\n");
+		process.stderr.write((error instanceof Error
+			? error.message
+			: String(error)) + "\nRun with --help for the inputs.\n");
 		process.exit(1);
 	}
 
@@ -124,7 +159,9 @@ if (isEntry(import.meta)) {
 	// The published name is `@<owner>/<pkg>` — but DON'T double-scope a source name that's ALREADY scoped
 	// (a package authored as `@scope/x` publishes as-is). Prepending unconditionally shipped e.g.
 	// `@brianjenkins94/@brianjenkins94/hub`, an invalid npm name. Prepend only when unscoped.
-	const scopeName = (name: string): string => (name.startsWith("@") ? name : `@${owner}/${name}`);
+	const scopeName = (name: string): string => (name.startsWith("@")
+		? name
+		: `@${owner}/${name}`);
 
 // fs.glob's `**` never entered dot-directories (.github/, .claude/); find does, so the walks below prune them
 // (dot-FILES are already off the table for a `name` glob — `*` doesn't match a leading dot). "." is a root, not hidden.
@@ -175,15 +212,35 @@ if (isEntry(import.meta)) {
 
 		await fs.writeFile(configPath, JSON.stringify({
 			"extends": "./tsconfig.json",
-			"compilerOptions": { "noEmit": false, "declaration": true, "emitDeclarationOnly": true, "skipLibCheck": true, "outDir": outDir, "rootDir": __root },
+			"compilerOptions": {
+				"noEmit": false,
+				"declaration": true,
+				"emitDeclarationOnly": true,
+				"skipLibCheck": true,
+				"outDir": outDir,
+				"rootDir": __root
+			},
 			// (a bundled package's siblings by name too: reached through node_modules, tsc takes them for a library's and
 			// declares nothing, and their declarations ship here)
-			"include": [path.join(workspace, "**", "*.ts").replace(/\\/gu, "/"), ...peers === undefined ? [] : Object.keys(JSON.parse(fs.readFileSync(path.join(__root, workspace, "package.json")))["dependencies"] ?? {}).flatMap((name) => {
-				const sibling = path.relative(__root, fs.realpathSync(path.join(__root, workspace, "node_modules", name))).replace(/\\/gu, "/");
+			"include": [
+				path.join(workspace, "**", "*.ts").replace(/\\/gu, "/"),
+				...peers === undefined
+					? []
+					: Object.keys(JSON.parse(fs.readFileSync(path.join(__root, workspace, "package.json")))["dependencies"] ?? {}).flatMap((name) => {
+							const sibling = path.relative(__root, fs.realpathSync(path.join(__root, workspace, "node_modules", name))).replace(/\\/gu, "/");
 
-				return sibling.includes("node_modules") ? [] : [sibling + "/**/*.ts"];
-			})],
-			"exclude": ["node_modules", "**/node_modules", "**/test/**", "**/*.test.ts", ...nestedDirs.map((dir) => dir + "/**")]
+							return sibling.includes("node_modules")
+								? []
+								: [sibling + "/**/*.ts"];
+						})
+			],
+			"exclude": [
+				"node_modules",
+				"**/node_modules",
+				"**/test/**",
+				"**/*.test.ts",
+				...nestedDirs.map((dir) => dir + "/**")
+			]
 		}));
 
 		try {
@@ -201,7 +258,9 @@ if (isEntry(import.meta)) {
 			const relocate = (text: string, repoRelative: string) => text.replaceAll(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.\.?\/[^"']*)\2/gu, (whole, lead: string, quote: string, specifier: string) => {
 				const relocated = path.posix.relative(path.posix.dirname(keyOf(repoRelative)), keyOf(path.posix.join(path.posix.dirname(repoRelative), specifier)));
 
-				return lead + quote + (relocated.startsWith(".") ? relocated : "./" + relocated) + quote;
+				return lead + quote + (relocated.startsWith(".")
+					? relocated
+					: "./" + relocated) + quote;
 			});
 
 			// A bundled package's bare import of what it bundled has nothing to resolve to in the tarball: it's aimed at the
@@ -209,37 +268,47 @@ if (isEntry(import.meta)) {
 			// is, as does anything whose declaration wasn't emitted (`@stitches/core`'s, say: its own package's).
 			const requireFrom = createRequire(path.join(__root, workspace, "package.json"));
 			const emitted = (source: string) => fs.existsSync(path.join(outDir, source.replace(/\.[^./]+$/u, ".d.ts")));
-			const inline = (text: string, repoRelative: string) => (peers !== undefined ? text.replaceAll(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^."'/][^"']*)\2/gu, (whole, lead: string, quote: string, specifier: string) => {
-				if (peers(specifier)) {
-					return whole;
-				}
+			const inline = (text: string, repoRelative: string) => (peers !== undefined
+				? text.replaceAll(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^."'/][^"']*)\2/gu, (whole, lead: string, quote: string, specifier: string) => {
+						if (peers(specifier)) {
+							return whole;
+						}
 
-				let source: string;
+						let source: string;
 
-				try {
-					source = path.relative(__root, fs.realpathSync(requireFrom.resolve(specifier))).replace(/\\/gu, "/");
-				} catch {
-					return whole;
-				}
+						try {
+							source = path.relative(__root, fs.realpathSync(requireFrom.resolve(specifier))).replace(/\\/gu, "/");
+						} catch {
+							return whole;
+						}
 
-				if (!emitted(source)) {
-					return whole;
-				}
+						if (!emitted(source)) {
+							return whole;
+						}
 
-				const aimed = path.posix.relative(path.posix.dirname(keyOf(repoRelative)), keyOf(source.replace(/\.[^./]+$/u, "")));
+						const aimed = path.posix.relative(path.posix.dirname(keyOf(repoRelative)), keyOf(source.replace(/\.[^./]+$/u, "")));
 
-				return lead + quote + (aimed.startsWith(".") ? aimed : "./" + aimed) + quote;
-			}) : text);
+						return lead + quote + (aimed.startsWith(".")
+							? aimed
+							: "./" + aimed) + quote;
+					})
+				: text);
 
 			const declared = await find(outDir).name("*.d.ts").exec(async (absolute): Promise<[string, Buffer]> => {
 				const repoRelative = path.relative(outDir, absolute).replace(/\\/gu, "/");
 
-				return [path.posix.relative(workspace, repoRelative), Buffer.from(inline(relocate(await fs.readFile(absolute), repoRelative), repoRelative))];
+				return [
+					path.posix.relative(workspace, repoRelative),
+					Buffer.from(inline(relocate(await fs.readFile(absolute), repoRelative), repoRelative))
+				];
 			}, { "concurrency": 16 });
 
 			return {
 				"inside": Object.fromEntries(declared.filter(([key]) => !key.startsWith("../"))),
-				"outside": Object.fromEntries(declared.filter(([key]) => key.startsWith("../")).map(([key, content]) => [key.replace(/^(?:\.\.\/)+/u, ""), content]))
+				"outside": Object.fromEntries(declared.filter(([key]) => key.startsWith("../")).map(([key, content]) => [
+					key.replace(/^(?:\.\.\/)+/u, ""),
+					content
+				]))
 			};
 		} finally {
 			await fs.rm(outDir, { "recursive": true, "force": true });
@@ -249,7 +318,9 @@ if (isEntry(import.meta)) {
 
 	const requested: string[] = config.get("workspaces");
 
-	const buildResults = Object.entries(await build(requested.length > 0 ? requested : undefined));
+	const buildResults = Object.entries(await build(requested.length > 0
+		? requested
+		: undefined));
 	const workspaces = buildResults.filter(([key, value]) => value === 0).map(([key]) => key);
 
 // Packages whose build failed — collected so the run fails loudly at the end (see the catches below)
@@ -318,7 +389,9 @@ if (isEntry(import.meta)) {
 	// Directories of workspaces nested UNDER this one — excluded from the source build so a parent
 	// (especially the repo root `.`) never ships a nested package's files. Absolute, for the .mjs/.cjs
 	// glob; relative form derived inline for the .ts glob.
-		const nestedDirs = allWorkspaces.filter((dir) => (workspace === "." ? dir !== "." : dir !== workspace && dir.startsWith(workspace + "/")));
+		const nestedDirs = allWorkspaces.filter((dir) => (workspace === "."
+			? dir !== "."
+			: dir !== workspace && dir.startsWith(workspace + "/")));
 		const nestedAbs = nestedDirs.map((dir) => path.join(__root, dir));
 		const isNested = (entry: string) => nestedDirs.some((dir) => entry.startsWith(dir + "/")) || nestedAbs.some((dir) => entry.startsWith(dir + path.sep));
 
@@ -333,7 +406,9 @@ if (isEntry(import.meta)) {
 	// Two sources: anything under scripts/ (convention → bin `${pkg}-${name}`), and any path a package
 	// explicitly declares in its own `bin` field (preserved as-is — e.g. silo's root `cli.js`).
 		const declaredBin = packageJson["bin"];
-		const binTargets = new Set((typeof declaredBin === "string" ? [declaredBin] : Object.values(declaredBin ?? {})).map((target) => String(target).replace(/^\.\//u, "")));
+		const binTargets = new Set((typeof declaredBin === "string"
+			? [declaredBin]
+			: Object.values(declaredBin ?? {})).map((target) => String(target).replace(/^\.\//u, "")));
 		const isBin = (fileName: string) => /^scripts\/[^/]+\.js$/u.test(fileName) || binTargets.has(fileName);
 
 		let files: Record<string, Buffer>;
@@ -357,21 +432,32 @@ if (isEntry(import.meta)) {
 			// entry name (the specifier's basename; "." → "index") pointing at the target's source file (resolving
 			// the conditional { types, default, … } form). The exports rewrite below turns the emitted
 			// "index.js"/"typed.js" back into "." / "./typed".
-				const specifiers = typeof rawExports === "string" ? { ".": rawExports } : rawExports as Record<string, unknown>;
+				const specifiers = typeof rawExports === "string"
+					? { ".": rawExports }
+					: rawExports as Record<string, unknown>;
 
 				entryPoints = Object.fromEntries(Object.entries(specifiers).map(([specifier, target]) => {
 					const conditional = target as { "default"?: string; "import"?: string; "require"?: string; "types"?: string };
-					const file = typeof target === "string" ? target : (conditional.default ?? conditional.import ?? conditional.require ?? conditional.types);
-					const name = specifier === "." ? "index" : specifier.replace(/^\.\//u, "");
+					const file = typeof target === "string"
+						? target
+						: (conditional.default ?? conditional.import ?? conditional.require ?? conditional.types);
+					const name = specifier === "."
+						? "index"
+						: specifier.replace(/^\.\//u, "");
 
 					entryDeclarations.set(name, path.normalize(file).replace(/\\/gu, "/").replace(/^\.\//u, "").replace(/\.[^./]+$/u, ".d.ts"));
 
-					return [name, path.join(__root, workspace, file).replace(/\\/gu, "/")];
+					return [
+						name,
+						path.join(__root, workspace, file).replace(/\\/gu, "/")
+					];
 				}));
 			}
 
 		// Nothing to transpile and nothing pre-built: say so, instead of rolldown's opaque "must supply options.input".
-			if ((Array.isArray(entryPoints) ? entryPoints.length : Object.keys(entryPoints).length) === 0) {
+			if ((Array.isArray(entryPoints)
+				? entryPoints.length
+				: Object.keys(entryPoints).length) === 0) {
 				console.error(`❌ build failed for ${workspace}: no entry points (no \`exports\`, no .ts sources, no \`files\`) — mark it private or declare what it ships`);
 				buildFailures.push(workspace);
 				continue;
@@ -382,7 +468,11 @@ if (isEntry(import.meta)) {
 			try {
 				result = await vite.build({
 					"mode": "production",
-					...peers === undefined ? {} : { "ssr": { "noExternal": true } },
+					...peers === undefined
+						? {}
+						: {
+								"ssr": { "noExternal": true }
+							},
 					"root": path.join(__root, workspace).replace(/\\/gu, "/"),
 					"define": {
 						"process.env": "process.env"
@@ -395,7 +485,12 @@ if (isEntry(import.meta)) {
 							"external": (id) => !id.startsWith(".") && !path.isAbsolute(id) && (peers === undefined || peers(id)),
 							"preserveEntrySignatures": "strict",
 							"output": {
-								...peers === undefined ? { "preserveModules": true, "preserveModulesRoot": path.join(__root, workspace).replace(/\\/gu, "/") } : {},
+								...peers === undefined
+									? {
+											"preserveModules": true,
+											"preserveModulesRoot": path.join(__root, workspace).replace(/\\/gu, "/")
+										}
+									: {},
 								"entryFileNames": "[name].js"
 							}
 						},
@@ -412,11 +507,18 @@ if (isEntry(import.meta)) {
 				continue;
 			}
 
-			const { output } = Array.isArray(result) ? result[0] : result;
+			const { output } = Array.isArray(result)
+				? result[0]
+				: result;
 
 			files = Object.fromEntries(output
 				.filter(({ type }) => type === "chunk")
-				.map(({ fileName, code }) => [fileName, Buffer.from(isBin(fileName) ? "#!/usr/bin/env node\n" + code : code)]));
+				.map(({ fileName, code }) => [
+					fileName,
+					Buffer.from(isBin(fileName)
+						? "#!/usr/bin/env node\n" + code
+						: code)
+				]));
 
 		// vite only built the .ts entries; also ship hand-written .mjs/.cjs source verbatim — files node
 		// loads directly at runtime (silo's `node --import` preload + the broker it injects, the Deno
@@ -438,10 +540,14 @@ if (isEntry(import.meta)) {
 			}
 
 		// …and one a shipped declaration imports, transitively: a type-only import leaves no module in the build.
-			const imported = (key: string) => [...files[key].toString().matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.\.?\/[^"']*)["']/gu)].map((match) => path.posix.join(path.posix.dirname(key), match[1]).replace(/\.js$/u, "") + ".d.ts");
+			const imported = (key: string) => [
+				...files[key].toString().matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.\.?\/[^"']*)["']/gu)
+			].map((match) => path.posix.join(path.posix.dirname(key), match[1]).replace(/\.js$/u, "") + ".d.ts");
 
 			for (let found = Object.keys(files).filter((key) => key.endsWith(".d.ts")); found.length > 0;) {
-				found = [...new Set(found.flatMap(imported))].filter((key) => files[key] === undefined && declarations.outside[key] !== undefined);
+				found = [
+					...new Set(found.flatMap(imported))
+				].filter((key) => files[key] === undefined && declarations.outside[key] !== undefined);
 
 				for (const key of found) {
 					files[key] = declarations.outside[key];
@@ -476,7 +582,9 @@ if (isEntry(import.meta)) {
 		const optionalPeers = [
 			...new Set(Object.entries(files)
 				.filter(([key]) => /\.[cm]?js$/u.test(key))
-				.flatMap(([, code]) => [...externalSpecifiers(code.toString())])
+				.flatMap(([, code]) => [
+					...externalSpecifiers(code.toString())
+				])
 				.filter((id) => /^[\w@]/u.test(id) && !id.startsWith("node:") && !builtinModules.includes(id) && id !== selfName && !id.startsWith(selfName + "/"))
 				.map(packageName))
 		]
@@ -486,65 +594,106 @@ if (isEntry(import.meta)) {
 	// Drop `scripts` from the published archive — they're build/dev tooling, and a lifecycle
 		// A built folder's manifest is the folder's: what it is, not the workspace's sources (their exports, their
 		// dependencies) — a site's tarball installs nothing.
-		const buildPackageJson = (version) => JSON.stringify(typeof directory === "string" ? {
-			"name": scopeName(packageJson["name"]),
-			...packageJson["description"] === undefined ? {} : { "description": packageJson["description"] },
-			"version": version
-		} : preBuilt ? {
-			...publishable,
-			"name": scopeName(packageJson["name"]),
-			"version": version
-		} : {
-			...publishable,
-			"name": scopeName(packageJson["name"]),
-			...peers === undefined ? {} : { "dependencies": undefined },
-			"exports": Object.fromEntries(Object.keys(files).filter((key) => key !== "package.json" && !key.endsWith(".d.ts")).flatMap((key) => {
-				// Data (a manifest) is exported at its own path, as tools and imports name it.
-				if (!/\.[cm]?js$/u.test(key)) {
-					return [["./" + key, "./" + key]];
+		const buildPackageJson = (version) => JSON.stringify(typeof directory === "string"
+			? {
+					"name": scopeName(packageJson["name"]),
+					...packageJson["description"] === undefined
+						? {}
+						: { "description": packageJson["description"] },
+					"version": version
 				}
+			: preBuilt
+				? {
+						...publishable,
+						"name": scopeName(packageJson["name"]),
+						"version": version
+					}
+				: {
+						...publishable,
+						"name": scopeName(packageJson["name"]),
+						...peers === undefined
+							? {}
+							: { "dependencies": undefined },
+						"exports": Object.fromEntries(Object.keys(files).filter((key) => key !== "package.json" && !key.endsWith(".d.ts")).flatMap((key) => {
+				// Data (a manifest) is exported at its own path, as tools and imports name it.
+							if (!/\.[cm]?js$/u.test(key)) {
+								return [
+									["./" + key, "./" + key]
+								];
+							}
 
 			// Pair each entry with its emitted declaration (if any) so TypeScript consumers get types — its sibling, or
 			// for an `exports` entry built under another name, its source's; hand-written .mjs/.cjs have no .d.ts and
 			// stay a bare target string.
-				const sibling = key.replace(/\.[^.]+$/u, ".d.ts");
-				const dtsKey = files[sibling] !== undefined ? sibling : entryDeclarations.get(key.replace(/\.[^./]+$/u, ""));
-				const target = dtsKey !== undefined && files[dtsKey] !== undefined ? { "types": "./" + dtsKey, "default": "./" + key } : "./" + key;
-				const directory = path.dirname(key).replace(/\\/gu, "/");
-				const baseName = path.basename(key, path.extname(key));
+							const sibling = key.replace(/\.[^.]+$/u, ".d.ts");
+							const dtsKey = files[sibling] !== undefined
+								? sibling
+								: entryDeclarations.get(key.replace(/\.[^./]+$/u, ""));
+							const target = dtsKey !== undefined && files[dtsKey] !== undefined
+								? { "types": "./" + dtsKey, "default": "./" + key }
+								: "./" + key;
+							const directory = path.dirname(key).replace(/\\/gu, "/");
+							const baseName = path.basename(key, path.extname(key));
 
 			// An `index` module is addressed by its directory (root index becomes the `.` main entry);
 			// everything else by its own path-without-extension.
-				const entry: [string, unknown] = baseName === "index"
-					? [directory === "." ? "." : "./" + directory, target]
-					: ["./" + path.join(directory, baseName).replace(/\\/gu, "/"), target];
+							const entry: [string, unknown] = baseName === "index"
+								? [
+										directory === "."
+											? "."
+											: "./" + directory,
+										target
+									]
+								: ["./" + path.join(directory, baseName).replace(/\\/gu, "/"), target];
 
 			// A hand-written .mjs/.cjs is imported WITH its extension from the package's own transpiled
 			// sources (TypeScript can't resolve `./decide` to `decide.mjs`), so export that literal key too —
 			// without it the package can't load itself (`mcp/tool.js` → `silo/enforce/decide.mjs`).
-				return /\.(?:mjs|cjs)$/u.test(key) ? [entry, ["./" + key, "./" + key]] : [entry];
-			})),
-			"files": Object.keys(files).filter((key) => key !== "package.json"),
-			...(optionalPeers.length > 0 ? {
-				"peerDependencies": { ...publishable["peerDependencies"], ...Object.fromEntries(optionalPeers.map((name) => [name, "*"])) },
-				"peerDependenciesMeta": { ...publishable["peerDependenciesMeta"], ...Object.fromEntries(optionalPeers.map((name) => [name, { "optional": true }])) }
-			} : {}),
+							return /\.(?:mjs|cjs)$/u.test(key)
+								? [
+										entry,
+										["./" + key, "./" + key]
+									]
+								: [entry];
+						})),
+						"files": Object.keys(files).filter((key) => key !== "package.json"),
+						...(optionalPeers.length > 0
+							? {
+									"peerDependencies": {
+										...publishable["peerDependencies"],
+										...Object.fromEntries(optionalPeers.map((name) => [name, "*"]))
+									},
+									"peerDependenciesMeta": {
+										...publishable["peerDependenciesMeta"],
+										...Object.fromEntries(optionalPeers.map((name) => [
+											name,
+											{ "optional": true }
+										]))
+									}
+								}
+							: {}),
 		// bin: preserve a package's own `bin` (e.g. silo's root `cli.js` → `silo`), else derive
 		// from scripts/* as `${pkg}-${name}` (e.g. util-build). The CLI name is kebab-cased so a
 		// camelCase source file still yields a hyphenated binary (buildStatic.js → util-build-static),
 		// keeping module identifiers camel while shell binaries read naturally. Targets are "./"-normalized.
-			...(declaredBin
-				? { "bin": typeof declaredBin === "string"
-						? "./" + String(declaredBin).replace(/^\.\//u, "")
-						: Object.fromEntries(Object.entries(declaredBin).map(([name, target]) => [name, "./" + String(target).replace(/^\.\//u, "")])) }
-				: binFiles.length > 0
-					? { "bin": Object.fromEntries(binFiles.map((key) => [`${packageJson["name"]}-${pascalCaseToKebabCase(path.basename(key, ".js"))}`, "./" + key])) }
-					: {}),
-			"version": version
-		}, undefined, 2);
+						...(declaredBin
+							? {
+									"bin": typeof declaredBin === "string"
+										? "./" + String(declaredBin).replace(/^\.\//u, "")
+										: Object.fromEntries(Object.entries(declaredBin).map(([name, target]) => [name, "./" + String(target).replace(/^\.\//u, "")]))
+								}
+							: binFiles.length > 0
+								? {
+										"bin": Object.fromEntries(binFiles.map((key) => [`${packageJson["name"]}-${pascalCaseToKebabCase(path.basename(key, ".js"))}`, "./" + key]))
+									}
+								: {}),
+						"version": version
+					}, undefined, 2);
 
 	// CI: the release this build belongs to — its draft (the next version) or a promote (package.json bumped).
-		const release = isCI ? await decide({ "workspace": workspace, "root": __root }) : undefined;
+		const release = isCI
+			? await decide({ "workspace": workspace, "root": __root })
+			: undefined;
 		const version = release?.version ?? packageJson["version"] ?? "0.0.0";
 
 		files["package.json"] = Buffer.from(buildPackageJson(version));
@@ -557,8 +706,13 @@ if (isEntry(import.meta)) {
 	// SAME tarball and the release's content-aware asset sync leaves it (and its date stamp) alone.
 		const pack = tarStream.pack();
 
-		for (const [fileName, contents] of Object.entries(files).sort(([left], [right]) => (left < right ? -1 : 1))) {
-			pack.entry({ "name": "package/" + fileName.replace(/\\/gu, "/"), "mtime": new Date("1985-10-26T08:15:00.000Z") }, contents);
+		for (const [fileName, contents] of Object.entries(files).sort(([left], [right]) => (left < right
+			? -1
+			: 1))) {
+			pack.entry({
+				"name": "package/" + fileName.replace(/\\/gu, "/"),
+				"mtime": new Date("1985-10-26T08:15:00.000Z")
+			}, contents);
 		}
 
 		pack.finalize();
@@ -571,7 +725,9 @@ if (isEntry(import.meta)) {
 	// (at the draft's version), `@latest` the newest PUBLISHED release's tarball — until the first release, main.
 	// Locally there are no channels: the tarball is written at its own version.
 		const channel = (name: string): string => path.join(outputDirectory, path.basename(workspace) + "@" + name + ".tgz");
-		const tarPath = channel(release === undefined ? version : "prerelease");
+		const tarPath = channel(release === undefined
+			? version
+			: "prerelease");
 		const writeStream = fs.createWriteStream(tarPath);
 
 		span.info("Writing tar", { "path": tarPath });
@@ -583,15 +739,28 @@ if (isEntry(import.meta)) {
 			// A failure fails the run via exitCode (like a build failure) rather than stranding the other packages.
 				if (release !== undefined) {
 					const base = String(packageJson["name"]).split("/").at(-1);
-					const released = release.mode === "promote" ? release.tag : latestPublished(release);
+					const released = release.mode === "promote"
+						? release.tag
+						: latestPublished(release);
 
 					try {
-						await syncRelease(release, [{ "built": tarPath, "base": base, "ext": "tgz" }]);
+						await syncRelease(release, [
+							{ "built": tarPath, "base": base, "ext": "tgz" }
+						]);
 
 						if (released === undefined || released === release.tag) {
 							await fs.copyFile(tarPath, channel("latest"));
 						} else {
-							await gh(["release", "download", released, "--pattern", `${base}.*.tgz`, "--output", channel("latest"), "--clobber"]);
+							await gh([
+								"release",
+								"download",
+								released,
+								"--pattern",
+								`${base}.*.tgz`,
+								"--output",
+								channel("latest"),
+								"--clobber"
+							]);
 						}
 
 						span.info("Staged latest", { "release": released ?? "none (main)" });
@@ -600,7 +769,13 @@ if (isEntry(import.meta)) {
 						process.exitCode = 1;
 					}
 
-					indexEntries.push({ "workspace": workspace, "name": scopeName(packageJson["name"]), "description": packageJson["description"], "decision": release, "released": released });
+					indexEntries.push({
+						"workspace": workspace,
+						"name": scopeName(packageJson["name"]),
+						"description": packageJson["description"],
+						"decision": release,
+						"released": released
+					});
 				}
 
 			// Also publish a released version to the npm registry when a publishing token is present (so
@@ -609,7 +784,12 @@ if (isEntry(import.meta)) {
 			// publishConfig (access, provenance) is honored.
 				if (npmToken !== "" && release?.mode === "promote") {
 				// exec auto-shells `npm` (a .cmd shim) on Windows — the site that previously lacked shell:true.
-					await exec("npm", ["publish", tarPath, "--access", "public"], {
+					await exec("npm", [
+						"publish",
+						tarPath,
+						"--access",
+						"public"
+					], {
 						"stdio": "inherit",
 						"env": { ...process.env, "npm_config_//registry.npmjs.org/:_authToken": npmToken }
 					});
