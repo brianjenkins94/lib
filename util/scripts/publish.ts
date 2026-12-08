@@ -2,8 +2,6 @@ import type { Decision } from "./release";
 import { builtinModules, createRequire } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createGzip } from "node:zlib";
-import { mapAsync } from "@brianjenkins94/util/array";
 import { isCI, isEntry } from "@brianjenkins94/util/env";
 import { exec } from "@brianjenkins94/util/exec";
 import { find } from "@brianjenkins94/util/find";
@@ -12,9 +10,9 @@ import { HelpRequested, juvy } from "@brianjenkins94/util/juvy";
 import { log } from "@brianjenkins94/util/logger";
 import { pascalCaseToKebabCase } from "@brianjenkins94/util/text";
 import { externalSpecifiers, packageName } from "@brianjenkins94/util/vite/external";
-import tarStream from "tar-stream";
 import * as vite from "vite";
 import { build } from "./build";
+import { buildPage, collectFiles, hasPage, packFiles, pagePath, stagePage, unpackFiles, writeFiles } from "./pages";
 import { decide, gh, latestPublished, syncRelease, tagPrefix } from "./release";
 
 // util-publish runs in whatever repo invokes it (silo, lib, …) — the root is the cwd, not util's dir.
@@ -167,27 +165,6 @@ if (isEntry(import.meta)) {
 // (dot-FILES are already off the table for a `name` glob — `*` doesn't match a leading dot). "." is a root, not hidden.
 	function isHidden(entry: string): boolean {
 		return entry !== "." && path.basename(entry).startsWith(".");
-	}
-
-/**
- * Collect a pre-built package's shipped files (the directories in its package.json `files`),
- * reading each as a Buffer (binary-safe — monaco-vscode-api ships wasm/fonts) and skipping
- * sourcemaps. Used for components that build their own self-contained dist rather than being
- * built from source here. Keys are workspace-relative POSIX paths.
- */
-	async function collectBuiltFiles(workspaceRoot: string, patterns: string[]): Promise<Record<string, Buffer>> {
-		const result: Record<string, Buffer> = {};
-
-	// `files` entries are plain directories here (`dist`) — an npm `files` glob entry couldn't be a find root.
-		for (const pattern of patterns) {
-			const shipped = (await find(path.join(workspaceRoot, pattern)).type("f").prune(isHidden).exec()).filter((file) => !file.endsWith(".map") && !isHidden(file));
-
-			await mapAsync(shipped, async (absolute) => {
-				result[path.relative(workspaceRoot, absolute).replace(/\\/gu, "/")] = await fs.readFile(absolute, { "encoding": null });
-			}, { "concurrency": 16 });
-		}
-
-		return result;
 	}
 
 /**
@@ -356,6 +333,51 @@ if (isEntry(import.meta)) {
 		workspaces.push(".");
 	}
 
+	// A package with a page (an `index.html` or a Vite config) publishes it at its path on the site: the package named like
+	// the repository at the root, the rest under it.
+	const repo = process.env["GITHUB_REPOSITORY"]?.split("/")[1] ?? path.basename(__root);
+	const pagePaths = new Map(allWorkspaces.filter((workspace) => isPublishable(workspace) && hasPage(path.join(__root, workspace))).map((workspace) => [
+		workspace,
+		pagePath(workspace, repo)
+	]));
+
+	for (const [workspace, page] of pagePaths) {
+		const other = [...pagePaths].find(([candidate, at]) => candidate !== workspace && at === page);
+
+		if (other !== undefined) {
+			console.error(`❌ ${workspace} and ${other[0]} both publish their page at /${page}`);
+			process.exitCode = 1;
+		}
+	}
+
+	// A release's page: what its tarball ships, for a package that ships a site, else its page archive; undefined for a
+	// release from before it carried one.
+	async function releasedPage(tag: string, base: string, tarball: string | undefined, tmp: string) {
+		if (tarball !== undefined) {
+			const shipped = await unpackFiles(await fs.readFile(tarball, { "encoding": null }), "package/");
+
+			delete shipped["package.json"];
+
+			return shipped;
+		}
+
+		const archive = path.join(tmp, "latest-page.tgz");
+		const downloaded = await gh([
+			"release",
+			"download",
+			tag,
+			"--pattern",
+			`${base}-page.*.tgz`,
+			"--output",
+			archive,
+			"--clobber"
+		]).then(() => true, () => false);
+
+		return downloaded
+			? unpackFiles(await fs.readFile(archive, { "encoding": null }))
+			: undefined;
+	}
+
 	const pending: Promise<void>[] = [];
 	const indexEntries: IndexEntry[] = [];
 
@@ -417,9 +439,15 @@ if (isEntry(import.meta)) {
 		const entryDeclarations = new Map<string, string>();
 
 		if (typeof directory === "string") {
-			files = Object.fromEntries(Object.entries(await collectBuiltFiles(path.join(__root, workspace, directory).replace(/\\/gu, "/"), ["."])).filter(([key]) => !key.endsWith(".tgz")));
+			// The built site less what this run puts beside it: tarballs, the other packages' pages, its own prerelease.
+			const site = path.resolve(__root, workspace, directory) === distDirectory;
+			const beside = (key: string) => key.endsWith(".tgz") || (site && (key.startsWith("prerelease/") || [
+				...pagePaths.values()
+			].some((page) => page !== "" && key.startsWith(page + "/"))));
+
+			files = Object.fromEntries(Object.entries(await collectFiles(path.join(__root, workspace, directory).replace(/\\/gu, "/"))).filter(([key]) => !beside(key)));
 		} else if (preBuilt) {
-			files = await collectBuiltFiles(path.join(__root, workspace).replace(/\\/gu, "/"), packageJson["files"]);
+			files = await collectFiles(path.join(__root, workspace).replace(/\\/gu, "/"), packageJson["files"]);
 		} else {
 			const rawExports = packageJson["exports"];
 			let entryPoints: string[] | Record<string, string>;
@@ -696,26 +724,29 @@ if (isEntry(import.meta)) {
 			: undefined;
 		const version = release?.version ?? packageJson["version"] ?? "0.0.0";
 
+		// Its page: the site it ships, for a package that ships one, else what Vite builds from it.
+		let page: Record<string, Buffer> | undefined;
+
+		if (pagePaths.has(workspace)) {
+			try {
+				page = typeof directory === "string"
+					? { ...files }
+					: await buildPage(path.join(__root, workspace), span);
+			} catch (error) {
+				console.error(`❌ page build failed for ${workspace}:`, error);
+				buildFailures.push(workspace);
+				continue;
+			}
+		}
+
+		const site = path.join(distDirectory, pagePaths.get(workspace) ?? "");
+		const inPlace = typeof directory === "string" && path.resolve(__root, workspace, directory) === path.resolve(site);
+
 		files["package.json"] = Buffer.from(buildPackageJson(version));
 
 		if (release !== undefined) {
 			span.info("Release", { "release": release.tag, "mode": release.mode });
 		}
-
-	// Reproducible bytes (sorted entries, a fixed mtime — npm's own), so an unchanged package re-packs to the
-	// SAME tarball and the release's content-aware asset sync leaves it (and its date stamp) alone.
-		const pack = tarStream.pack();
-
-		for (const [fileName, contents] of Object.entries(files).sort(([left], [right]) => (left < right
-			? -1
-			: 1))) {
-			pack.entry({
-				"name": "package/" + fileName.replace(/\\/gu, "/"),
-				"mtime": new Date("1985-10-26T08:15:00.000Z")
-			}, contents);
-		}
-
-		pack.finalize();
 
 		const outputDirectory = path.join(distDirectory, path.dirname(workspace));
 
@@ -728,78 +759,116 @@ if (isEntry(import.meta)) {
 		const tarPath = channel(release === undefined
 			? version
 			: "prerelease");
-		const writeStream = fs.createWriteStream(tarPath);
+		const base = String(packageJson["name"]).split("/").at(-1);
 
 		span.info("Writing tar", { "path": tarPath });
 
-		pending.push(new Promise<void>(function(resolve) {
-			writeStream.on("finish", async function() {
+		// Reproducible bytes (sorted entries, a fixed mtime — npm's own), so an unchanged package re-packs to the
+		// SAME tarball and the release's content-aware asset sync leaves it (and its date stamp) alone.
+		await fs.writeFile(tarPath, await packFiles(files, "package/"));
+
+		// Locally there are no channels: the page is written at its path.
+		if (release === undefined && page !== undefined && !inPlace) {
+			await writeFiles(site, page);
+		}
+
+		pending.push((async function() {
 			// Every run, the tarball rides its release (canonical `<name>.tgz` on the draft — re-uploaded only when
 			// its bytes change — and date-stamped on a promote, which is published last), then `@latest` is staged.
 			// A failure fails the run via exitCode (like a build failure) rather than stranding the other packages.
-				if (release !== undefined) {
-					const base = String(packageJson["name"]).split("/").at(-1);
-					const released = release.mode === "promote"
-						? release.tag
-						: latestPublished(release);
+			if (release !== undefined) {
+				const released = release.mode === "promote"
+					? release.tag
+					: latestPublished(release);
+				const tmp = await fs.mkdtemp(path.join(fs.tmpdir(), "util-publish-"));
 
-					try {
-						await syncRelease(release, [
-							{ "built": tarPath, "base": base, "ext": "tgz" }
-						]);
+				try {
+					// A page rides the release too: the tarball, for a site the package ships, else an archive of its own.
+					const pageArchive = page !== undefined && typeof directory !== "string"
+						? path.join(tmp, base + "-page.tgz")
+						: undefined;
 
-						if (released === undefined || released === release.tag) {
-							await fs.copyFile(tarPath, channel("latest"));
-						} else {
-							await gh([
-								"release",
-								"download",
-								released,
-								"--pattern",
-								`${base}.*.tgz`,
-								"--output",
-								channel("latest"),
-								"--clobber"
-							]);
-						}
-
-						span.info("Staged latest", { "release": released ?? "none (main)" });
-					} catch (error) {
-						console.error(`❌ ${workspace}: syncing release ${release.tag} failed: ${String(error)}`);
-						process.exitCode = 1;
+					if (pageArchive !== undefined) {
+						await fs.writeFile(pageArchive, await packFiles(page));
 					}
 
-					indexEntries.push({
-						"workspace": workspace,
-						"name": scopeName(packageJson["name"]),
-						"description": packageJson["description"],
-						"decision": release,
-						"released": released
-					});
+					await syncRelease(release, [
+						{ "built": tarPath, "base": base, "ext": "tgz" },
+						...pageArchive === undefined
+							? []
+							: [
+									{ "built": pageArchive, "base": base + "-page", "ext": "tgz" }
+								]
+					]);
+
+					const current = released === undefined || released === release.tag;
+
+					if (current) {
+						await fs.copyFile(tarPath, channel("latest"));
+					} else {
+						await gh([
+							"release",
+							"download",
+							released,
+							"--pattern",
+							`${base}.*.tgz`,
+							"--output",
+							channel("latest"),
+							"--clobber"
+						]);
+					}
+
+					span.info("Staged latest", { "release": released ?? "none (main)" });
+
+					// Two channels for the page, as for the tarball: this run's at `prerelease/`, the newest published release's
+					// at its path, until the first release that carries one: then main's.
+					if (page !== undefined) {
+						const latest = current
+							? page
+							: await releasedPage(released, base, typeof directory === "string"
+									? channel("latest")
+									: undefined, tmp);
+
+						await stagePage(site, page, latest ?? page, inPlace);
+
+						span.info("Staged page", {
+							"path": "/" + pagePaths.get(workspace),
+							"release": current ? "this run" : released
+						});
+					}
+				} catch (error) {
+					console.error(`❌ ${workspace}: syncing release ${release.tag} failed: ${String(error)}`);
+					process.exitCode = 1;
+				} finally {
+					await fs.rm(tmp, { "recursive": true, "force": true });
 				}
+
+				indexEntries.push({
+					"workspace": workspace,
+					"name": scopeName(packageJson["name"]),
+					"description": packageJson["description"],
+					"decision": release,
+					"released": released
+				});
+			}
 
 			// Also publish a released version to the npm registry when a publishing token is present (so
 			// `npx @owner/pkg` works). The GitHub-Pages tarballs above are the default channel; npm is additive and
 			// opt-in via the token. Auth is passed through the env so no .npmrc is required; the tarball's own
 			// publishConfig (access, provenance) is honored.
-				if (npmToken !== "" && release?.mode === "promote") {
+			if (npmToken !== "" && release?.mode === "promote") {
 				// exec auto-shells `npm` (a .cmd shim) on Windows — the site that previously lacked shell:true.
-					await exec("npm", [
-						"publish",
-						tarPath,
-						"--access",
-						"public"
-					], {
-						"stdio": "inherit",
-						"env": { ...process.env, "npm_config_//registry.npmjs.org/:_authToken": npmToken }
-					});
-				}
-
-				resolve();
-			});
-		}));
-
-		pack.pipe(createGzip()).pipe(writeStream);
+				await exec("npm", [
+					"publish",
+					tarPath,
+					"--access",
+					"public"
+				], {
+					"stdio": "inherit",
+					"env": { ...process.env, "npm_config_//registry.npmjs.org/:_authToken": npmToken }
+				});
+			}
+		})());
 	}
 
 	await Promise.all(pending);
