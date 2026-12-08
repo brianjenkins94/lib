@@ -1,7 +1,8 @@
 /**
  * silo install's rule — an install that takes nothing published in the last week, except a version asked for by name.
  * `latest`, a range or a tag resolves to the newest version at least `days` old, as npm's `--before` and pnpm's
- * `minimumReleaseAge` do, and so does every dependency they bring in; a dependency a package.json (any of a workspace's)
+ * `minimumReleaseAge` do, and so does every dependency they bring in (`latest` to the newest release, never a release
+ * candidate: pnpm takes it as `*`, by pnpmfile.mjs); a dependency a package.json (any of a workspace's)
  * gives an exact version (`"1.2.3"`), or one asked for as `name@1.2.3`, is that version however young — said in so many
  * words, it's taken as said. Its own dependencies still wait their week.
  *
@@ -15,6 +16,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import * as url from "node:url";
+
+// (the hook that has pnpm take a too-young `latest` as npm does)
+const PNPMFILE = url.fileURLToPath(new URL("./pnpmfile.mjs", import.meta.url));
 
 /** A package at the exact version something asked for. */
 export interface Pin { "name": string; "version": string }
@@ -165,12 +169,13 @@ export function packageManagerOf(root: string): "npm" | "pnpm" | "yarn" {
 
 /**
  * `manager`'s arguments to install `packages` (none: the project's own) taking no version published in the last
- * `minutes`, but each of `pins` at its version: pnpm's `minimum-release-age` (minutes) and an exclusion per pin; npm's
+ * `minutes`, but each of `pins` at its version: pnpm's `minimum-release-age` (minutes), an exclusion per pin and the hook
+ * that reads `latest` as `*`; npm's
  * `--before` (a tag past the date falls back to the latest version at or before it) and an exclusion per pinned name.
  */
 export function installCommand(manager: "npm" | "pnpm", packages: string[], minutes: number, pins: Pin[], now = Date.now()): string[] {
 	if (manager === "pnpm") {
-		return [packages.length === 0 ? "install" : "add", ...packages, `--config.minimum-release-age=${Math.round(minutes)}`, ...pins.map(({ name, version }) => `--config.minimum-release-age-exclude=${name}@${version}`)];
+		return [packages.length === 0 ? "install" : "add", ...packages, `--config.minimum-release-age=${Math.round(minutes)}`, `--config.global-pnpmfile=${PNPMFILE}`, ...pins.map(({ name, version }) => `--config.minimum-release-age-exclude=${name}@${version}`)];
 	}
 
 	return ["install", ...packages, `--before=${new Date(now - minutes * 60 * 1000).toISOString()}`, ...[...new Set(pins.map(({ name }) => name))].map((name) => `--min-release-age-exclude=${name}`)];
@@ -214,8 +219,14 @@ if (process.argv[1] === url.fileURLToPath(import.meta.url)) {
 		// The managers' arguments: the age as each takes it, an exclusion per pin (npm's by name, once).
 		const pins = [{ "name": "rolldown", "version": "1.2.13" }, { "name": "rolldown", "version": "1.2.14" }];
 
-		assert.deepEqual(installCommand("pnpm", [], 10080, pins), ["install", "--config.minimum-release-age=10080", "--config.minimum-release-age-exclude=rolldown@1.2.13", "--config.minimum-release-age-exclude=rolldown@1.2.14"]);
-		assert.deepEqual(installCommand("pnpm", ["zod@4.1.0"], 10080, []), ["add", "zod@4.1.0", "--config.minimum-release-age=10080"]);
+		assert.deepEqual(installCommand("pnpm", [], 10080, pins), ["install", "--config.minimum-release-age=10080", `--config.global-pnpmfile=${PNPMFILE}`, "--config.minimum-release-age-exclude=rolldown@1.2.13", "--config.minimum-release-age-exclude=rolldown@1.2.14"]);
+		assert.deepEqual(installCommand("pnpm", ["zod@4.1.0"], 10080, []), ["add", "zod@4.1.0", "--config.minimum-release-age=10080", `--config.global-pnpmfile=${PNPMFILE}`]);
+
+		// pnpm's hook: `latest` is `*`, so a too-young latest goes back to the newest release, not a release candidate
+		// (hono's 5.0.0-rc.1, while 5.0.0 waited its week); a range, another tag or a peer is as written.
+		const { hooks } = await import(url.pathToFileURL(PNPMFILE).href) as { "hooks": { "readPackage": (manifest: Record<string, Record<string, string>>) => Record<string, Record<string, string>> } };
+
+		assert.deepEqual(hooks.readPackage({ "dependencies": { "hono": "latest", "zod": "^4" }, "devDependencies": { "typescript": "next" }, "peerDependencies": { "react": "latest" } }), { "dependencies": { "hono": "*", "zod": "^4" }, "devDependencies": { "typescript": "next" }, "peerDependencies": { "react": "latest" } });
 		assert.deepEqual(installCommand("npm", [], 7 * 24 * 60, pins, Date.parse("2026-11-08T00:00:00Z")), ["install", "--before=2026-11-01T00:00:00.000Z", "--min-release-age-exclude=rolldown"]);
 
 		console.log("install: ok");
