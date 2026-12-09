@@ -1,3 +1,4 @@
+import type { ListenOptions } from "node:net";
 import * as http from "node:http";
 import * as path from "node:path";
 import * as fs from "@brianjenkins94/util/fs";
@@ -128,7 +129,7 @@ export function createServer(router = {}) {
 		"delete": function(route, handler) {
 			router["DELETE " + route] = handler;
 		},
-		"listen": function(port: number, callback?: () => void) {
+		"listen": function(port: number | ListenOptions, callback?: () => void) {
 			return server.listen(port, callback);
 		},
 		"close": function(callback?: (error?: Error) => void) {
