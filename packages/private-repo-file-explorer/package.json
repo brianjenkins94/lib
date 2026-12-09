@@ -1,10 +1,17 @@
 {
   "name": "private-repo-file-explorer",
+  "version": "0.0.0",
+  "description": "Share a private repo as if it were a public repo.",
   "author": "Brian Jenkins",
   "license": "MIT",
-  "private": true,
   "type": "module",
-  "dependencies": {
+  "publishConfig": {
+    "directory": "dist"
+  },
+  "scripts": {
+    "build": "npx tsx build.ts"
+  },
+  "devDependencies": {
     "mime": "latest"
   },
   "engines": {

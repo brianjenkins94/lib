@@ -15,6 +15,9 @@ It's one page, `index.html`, that looks like GitHub's and browses a repo's files
 
 Pages serves every file in its folder, listed or not.
 
+lib's own files are at https://brianjenkins94.github.io/lib/private-repo-file-explorer/, where [build.ts](build.ts) puts
+them: what git tracks, less dotfiles.
+
 ## On your machine
 
 From lib's root, with the folder to browse:

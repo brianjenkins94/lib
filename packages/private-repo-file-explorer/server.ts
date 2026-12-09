@@ -9,7 +9,7 @@ import mime from "mime/lite";
 const PAGE = path.join(path.dirname(url.fileURLToPath(import.meta.url)), "index.html");
 
 // What README's `find` leaves out of tree.txt, so a folder shows the same here as it does on Pages.
-function isHidden(name: string) {
+export function isHidden(name: string) {
 	return name.startsWith(".") || name === "node_modules";
 }
 

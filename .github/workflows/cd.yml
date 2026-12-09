@@ -32,7 +32,7 @@
       "uses": "./.github/workflows/deploy.yml",
       "with": {
         "run": "pnpm run publish",
-        "release": "util"
+        "release": "util,packages/*"
       }
     },
     "smoke-test": {
