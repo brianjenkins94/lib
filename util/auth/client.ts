@@ -268,13 +268,20 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 
 	let refreshing: Promise<boolean> | undefined;
 
-	/** One refresh, however many requests found the access token stale. */
-	function refresh(): Promise<boolean> {
-		refreshing ??= (async () => {
+	/** One refresh, however many requests found the access token stale (sent with the tokens whose refresh token is
+	 *  `stale`). */
+	function refresh(stale: string | undefined): Promise<boolean> {
+		// (the tabs share the tokens, and the server takes a refresh token once, so a refresh holds a lock all of the origin's
+		// tabs ask for: one that waited finds the tokens another refreshed, and uses them)
+		refreshing ??= navigator.locks.request(`${tokensKey}.refresh`, async () => {
 			const tokens = stored();
 
 			if (tokens === undefined) {
 				return false;
+			}
+
+			if (tokens.refreshToken !== stale) {
+				return true;
 			}
 
 			store(await withNonce(
@@ -283,7 +290,7 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 			));
 
 			return true;
-		})().catch(() => false).finally(() => {
+		}).catch(() => false).finally(() => {
 			refreshing = undefined;
 		});
 
@@ -323,10 +330,11 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 		const method = init.method ?? (input instanceof Request ? input.method : "GET");
 		const headers = new Headers(init.headers);
 		const body = (init.body ?? undefined) as oauth.ProtectedResourceRequestBody | undefined;
+		const sent = stored()?.refreshToken;
 		let response = await send(url, method, headers, body);
 
 		if (response.status === 401 && isSignedIn()) {
-			response = await refresh() ? await send(url, method, headers, body) : response;
+			response = await refresh(sent) ? await send(url, method, headers, body) : response;
 
 			if (response.status === 401) {
 				store(undefined);
