@@ -19,6 +19,27 @@ export function pagePath(workspace: string, repo: string) {
 	return workspace.replace(/^packages\//u, "");
 }
 
+// A sibling workspace taken by file: is installed from its tarball on Pages, where a consumer can reach it.
+export function tarballDependencies(dependencies: Record<string, string> | undefined, workspace: string, owner: string, repo: string) {
+	if (dependencies === undefined) {
+		return undefined;
+	}
+
+	return Object.fromEntries(Object.entries(dependencies).map(function([name, spec]) {
+		if (!spec.startsWith("file:")) {
+			return [name, spec];
+		}
+
+		const sibling = path.posix.join(workspace, spec.slice("file:".length));
+
+		if (sibling.startsWith("..")) {
+			throw new Error(workspace + "'s " + name + " is outside the repository, so it has no tarball to depend on.");
+		}
+
+		return [name, "https://" + owner + ".github.io/" + repo + "/" + sibling + "@latest.tgz"];
+	}));
+}
+
 function viteConfigOf(root: string) {
 	return fs.readdirSync(root).find((name) => /^vite\.config\.[cm]?[jt]s$/u.test(name));
 }
@@ -149,6 +170,17 @@ if (isEntry(import.meta)) {
 	assert.equal(pagePath("components/monaco-vscode-api", "editor"), "components/monaco-vscode-api");
 	assert.equal(pagePath(".", "silo"), "");
 	assert.equal(pagePath("util", "lib"), "util");
+
+	assert.deepEqual(tarballDependencies({
+		"@brianjenkins94/backlog": "file:../backlog",
+		"@brianjenkins94/util": "https://brianjenkins94.github.io/lib/util@latest.tgz",
+		"isomorphic-git": "latest"
+	}, "packages/silo", "brianjenkins94", "editor"), {
+		"@brianjenkins94/backlog": "https://brianjenkins94.github.io/editor/packages/backlog@latest.tgz",
+		"@brianjenkins94/util": "https://brianjenkins94.github.io/lib/util@latest.tgz",
+		"isomorphic-git": "latest"
+	});
+	assert.throws(() => tarballDependencies({ "hub": "file:../../../hub" }, "packages/silo", "brianjenkins94", "editor"));
 
 	const files = {
 		"index.html": Buffer.from("<p>page</p>"),

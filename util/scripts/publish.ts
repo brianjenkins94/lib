@@ -12,7 +12,7 @@ import { pascalCaseToKebabCase } from "@brianjenkins94/util/text";
 import { externalSpecifiers, packageName } from "@brianjenkins94/util/vite/external";
 import * as vite from "vite";
 import { build } from "./build";
-import { buildPage, collectFiles, hasPage, packFiles, pagePath, stagePage, unpackFiles, writeFiles } from "./pages";
+import { buildPage, collectFiles, hasPage, packFiles, pagePath, stagePage, tarballDependencies, unpackFiles, writeFiles } from "./pages";
 import { decide, gh, latestPublished, syncRelease, tagPrefix } from "./release";
 
 // util-publish runs in whatever repo invokes it (silo, lib, …) — the root is the cwd, not util's dir.
@@ -600,6 +600,10 @@ if (isEntry(import.meta)) {
 	// before the optional-peer derivation reads its already-declared peers — not down at buildPackageJson,
 	// where it sat before and TDZ-crashed that earlier read.
 		const { "scripts": _scripts, ...publishable } = packageJson;
+
+		for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
+			publishable[field] = tarballDependencies(publishable[field], workspace, owner, repo);
+		}
 
 	// Optional peers, DERIVED from the `@external` annotations in the emitted code (util/vite/external.ts): every
 	// bare specifier they name — not a builtin, not this package's own subpath — that isn't already a required
