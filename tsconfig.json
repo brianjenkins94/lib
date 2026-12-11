@@ -5,7 +5,6 @@
       "@brianjenkins94/util/*": ["./util/*"]
     },
     "alwaysStrict": true,
-    //"exactOptionalPropertyTypes": true,
     "forceConsistentCasingInFileNames": false,
     "isolatedModules": true,
     "jsx": "react-jsx",
@@ -17,19 +16,13 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "noEmit": true,
-    //"noImplicitAny": true,
     "noImplicitOverride": true,
     "noImplicitReturns": true,
-    //"noImplicitThis": true,
     "noPropertyAccessFromIndexSignature": true,
     "resolveJsonModule": true,
     "strict": false,
     "strictBindCallApply": true,
     "strictFunctionTypes": true,
-    //"strictNullChecks": true,
-    //"strictPropertyInitialization": true,
-    //"useUnknownInCatchVariables": true
     "target": "ESNext"
-  },
-  "exclude": ["node_modules", "**/dist"]
+  }
 }

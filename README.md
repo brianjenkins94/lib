@@ -20,3 +20,11 @@ npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
 git config --global core.eol lf
 git config --global core.autocrlf input
 ```
+
+## Exceptions
+
+Where lib departs from [CLAUDE.md](CLAUDE.md), and why.
+
+- **The ESLint config is `eslint.config.ts`, with `jiti`.** lib lints itself with util's preset from source
+  (`util/eslint.ts`), and Node can't import a `.ts` file by its extensionless name from a `.js` config. Consumers
+  import the published preset, so theirs is `.js`.
