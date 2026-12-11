@@ -1,0 +1,10 @@
+{
+  "title": "util is released from main to Pages, unpinned",
+  "features": [
+    "F-2",
+    "F-32"
+  ],
+  "context": "util is installed by its author's other repositories, which float their dependencies and commit no lockfile.",
+  "decision": "A push to main that passes lib's ci is published by cd, to Pages, as util@latest.tgz. Consumers install that URL. npm is published to only when NPM_TOKEN is set.",
+  "consequences": "A change to util reaches every consumer on its next install, and nothing pins an older version, so a change must not break a consumer. cd's smoke job installs each package from Pages and imports every export."
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Lint preset",
+  "why": "The style every repository lints with, as one ESLint flat config: antfu's base, then the rules its author keeps by hand, which say why in their comments. It bans node:fs outside util/fs (F-4), and checks that a span's name starts with where its file is (logger/span-names), as an error, since only an error stops CI. util-lint runs it and prints the errors first, so a CI log cut short still shows them.",
+  "parent": "F-2",
+  "owns": [
+    "npm:@antfu/eslint-config",
+    "npm:@eslint/css",
+    "npm:@eslint/js",
+    "npm:eslint",
+    "npm:typescript-eslint",
+    "util/eslint.ts",
+    "util/scripts/lint.ts"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "title": "Node in the browser",
+  "why": "A bundle for a browser or a worker gets Node's modules and globals (process, Buffer, global) from unenv, in the build and in the dev server's optimizer, which skips Vite's plugins. process is injected only where it's read as a global. An import marked @external is optional (D-4): a build where it isn't installed leaves it out instead of failing.",
+  "parent": "F-2",
+  "owns": [
+    "npm:unenv",
+    "util/vite/external.ts",
+    "util/vite/plugins/nodeGlobals.ts",
+    "util/vite/plugins/polyfillNode.ts"
+  ]
+}

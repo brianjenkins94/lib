@@ -1,0 +1,9 @@
+{
+  "title": "Service clients",
+  "why": "A message posted to a Slack webhook, and OpenSearch queries: a bool search over the last 90 days unless given a range, scrolled or streamed, and the unique values of fields.",
+  "parent": "F-2",
+  "owns": [
+    "util/opensearch.ts",
+    "util/slack.ts"
+  ]
+}

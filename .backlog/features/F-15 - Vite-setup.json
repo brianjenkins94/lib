@@ -1,0 +1,12 @@
+{
+  "title": "Vite setup",
+  "why": "One Vite config every package builds with, and one dev server per process. Output is named by content (D-7), so an unchanged package rebuilds byte for byte. A package with an index.html builds as a static app into docs/<name>/, and one with its own vite.config builds by it. The dev server keeps its HMR port free and lets a tunnel's host in. util-dev serves a folder with it.",
+  "parent": "F-2",
+  "owns": [
+    "npm:vite",
+    "util/scripts/dev.ts",
+    "util/vite/build.ts",
+    "util/vite/defaults.ts",
+    "util/vite/dev.ts"
+  ]
+}

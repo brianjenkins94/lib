@@ -1,0 +1,9 @@
+{
+  "title": "juvy",
+  "why": "Configuration from a schema, as convict does, that runs in a browser: one camelCase key is read from its environment variable and its --flag, and where the environment comes from depends on the runtime. juvy/cli builds a command line from it (subcommands, command, run), and loads cmd-ts only to print --help.",
+  "parent": "F-2",
+  "owns": [
+    "npm:cmd-ts",
+    "util/juvy/"
+  ]
+}

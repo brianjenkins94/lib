@@ -1,0 +1,11 @@
+{
+  "title": "Spreadsheets and tables",
+  "why": "CSV in and out, nested objects flattened to dotted columns; a HyperFormula sheet read by cell or range; a table printed as text, or read from a page's first <table>; and date ranges walked a window at a time, as a report's scraper does.",
+  "parent": "F-2",
+  "owns": [
+    "util/csv.ts",
+    "util/date.ts",
+    "util/hyperformula.ts",
+    "util/table.ts"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Archive",
+  "why": "Retired scrapers and a Dockerfile, kept out of lint and the build (eslint.config.ts's ignores). They import util modules by paths, some of which are gone.",
+  "owns": [
+    "archive/"
+  ],
+  "questions": [
+    {
+      "id": "delete",
+      "text": "Nothing runs archive/, and git keeps what was there. Is it deleted? It's all that uses date.ts and table.ts's parse (F-30)."
+    }
+  ],
+  "untested": "Nothing runs it."
+}

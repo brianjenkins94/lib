@@ -1,0 +1,10 @@
+{
+  "title": "An optional import is marked @external",
+  "features": [
+    "F-16",
+    "F-32"
+  ],
+  "context": "Some modules import a package a consuming app may not install. Vite's dev optimizer pre-bundles util through its own resolver, and a stub plugin there never took effect on Vite 8: the chunk kept the bare import, which the dev server then failed to resolve. Bundlers share no ignore comment.",
+  "decision": "A dynamic import whose specifier follows a /*! @external */ comment is optional. external.ts is the one reader of the mark: a build externalizes it where it doesn't resolve, and publish makes it an optional peer, which the optimizer replaces with a stub that throws, so the consumer's try/catch works as it would at run time. The comment is a legal one, /*!, because a plain one is stripped when util is published.",
+  "consequences": "npm never installs an optional peer, so it costs an app nothing, and the declaration is generated."
+}

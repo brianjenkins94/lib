@@ -1,0 +1,14 @@
+{
+  "title": "Components",
+  "why": "Where components lib publishes for other pages are built, first in util-build's waves (F-9). It holds only a placeholder.",
+  "owns": [
+    "components/"
+  ],
+  "questions": [
+    {
+      "id": "placeholder",
+      "text": "components/example renders a heading, and nothing imports it. Is components/ kept for what lib will publish, or dropped with it?"
+    }
+  ],
+  "untested": "It's a placeholder that renders a heading."
+}

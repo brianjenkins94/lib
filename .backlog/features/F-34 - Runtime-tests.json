@@ -1,0 +1,15 @@
+{
+  "title": "Runtime tests",
+  "why": "npm test runs each util module with inline tests through silo test, which keeps its run in .silo/runs/ (D-10), so backlog check counts its tests. node.ts runs each one, then on its own loads every module without, so every module's imports are found. An import that only lib's root node_modules satisfies is made to fail, so a module's undeclared dependency shows up, and a package a module imports is added to util's peers (D-3).",
+  "owns": [
+    "npm:@brianjenkins94/silo",
+    "test/"
+  ],
+  "questions": [
+    {
+      "id": "runs",
+      "text": "npm test runs lib's inline tests and keeps no run, so backlog check counts none: every feature with code fails test.none. silo test --inline keeps runs in .silo/runs/, and with them 19 files' tests count. Does lib run its tests through silo test and commit .silo/, as the editor does, though silo lives in the editor and imports util?"
+    }
+  ],
+  "untested": "It's the runner of lib's inline tests. CI's test job fails when it can't run them."
+}

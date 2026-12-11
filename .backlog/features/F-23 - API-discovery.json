@@ -1,0 +1,12 @@
+{
+  "title": "API discovery",
+  "why": "An OpenAPI document from an API's traffic: requests captured in a browser, over CDP or by wrapping fetch, merged into a schema per endpoint, ids found in paths, and assembled into OpenAPI 3.1. Samples are kept bounded and redacted, and a recorded response can be replayed. An overlay keeps hand-written fixes over each new spec, and diff says where a spec disagrees with what was seen. zod is a peer, since merging relies on one copy's instanceof.",
+  "parent": "F-2",
+  "owns": [
+    "util/capture.ts",
+    "util/discovery/",
+    "util/openapi/",
+    "util/playwright/capture.ts",
+    "util/schema.ts"
+  ]
+}

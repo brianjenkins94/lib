@@ -1,0 +1,9 @@
+{
+  "title": "Files",
+  "why": "The one fs a consumer imports: Node's, reading text by default, so the editor can back it with ZenFS and the same code reads the disk in a browser. Lint bans node:fs elsewhere (F-7). It walks up to the closest file of a name, and finds a repository's workspaces by walking the tree past what the root .gitignore leaves out, so a folder git ignores is never a workspace. find walks a folder or an object tree with a predicate, which a glob can't express.",
+  "parent": "F-2",
+  "owns": [
+    "util/find.ts",
+    "util/fs.ts"
+  ]
+}

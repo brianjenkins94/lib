@@ -1,0 +1,11 @@
+{
+  "title": "Cooldown install",
+  "why": "Installs that take nothing published in the last week (D-2), with pnpm or npm, however a repository installs: silo install's rule, lib's postinstall installing each workspace, the preinstall a consumer wires up, and lib's setup action (F-33) before anything else is installed. Its rule loads only Node's own modules for that reason. An exact pin is taken as asked.",
+  "parent": "F-2",
+  "owns": [
+    "util/scripts/postinstall.ts",
+    "util/scripts/preinstall.mjs",
+    "util/silo/install.ts",
+    "util/silo/pnpmfile.mjs"
+  ]
+}

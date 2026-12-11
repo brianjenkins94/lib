@@ -1,0 +1,9 @@
+{
+  "title": "Build output is named by its content",
+  "features": [
+    "F-15"
+  ],
+  "context": "Bundles like monaco-vscode-api's hold dozens of files named extension.js or package.json. Rollup tells colliding names apart with numbered suffixes that depend on build order, so every build came out different and the publisher republished endlessly.",
+  "decision": "An entry keeps its name, [name].js, which is what a package's exports point at. A chunk or an asset is named by a hash of its content.",
+  "consequences": "Identical content gets an identical name in any order, so an unchanged package rebuilds byte for byte and isn't republished."
+}

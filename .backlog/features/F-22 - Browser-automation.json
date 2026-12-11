@@ -1,0 +1,12 @@
+{
+  "title": "Browser automation",
+  "why": "A Chromium for a test, found from CHROME_PATH, Playwright's, the system's or Playwright's cache, and a page's WebSocket answered by another server. For scraping: attaching to a running browser over CDP, and fido run inside the page, so requests carry its cookies.",
+  "parent": "F-2",
+  "owns": [
+    "util/playwright/chromium.ts",
+    "util/playwright/index.ts",
+    "util/playwright/querySelector.ts",
+    "util/playwright/relay.ts",
+    "util/playwright/wait.ts"
+  ]
+}

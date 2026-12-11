@@ -1,0 +1,17 @@
+{
+  "title": "Pages from templates",
+  "why": "Pages a server renders: EJS views with their data in them, a function's code included, put through Vite in development and built for production; a smaller EJS-like renderer with no dependencies; modules served from memory. util-build-static builds pages written as TSX into a site that works under any base path.",
+  "parent": "F-2",
+  "owns": [
+    "util/render.ts",
+    "util/scripts/buildStatic.ts",
+    "util/template.ts",
+    "util/vite/plugins/virtualFileSystem.ts"
+  ],
+  "questions": [
+    {
+      "id": "ejs",
+      "text": "template.ts was written to replace the ejs dependency, but render.ts still renders with ejs. Does render.ts move to template.ts, so util drops its ejs peer?"
+    }
+  ]
+}

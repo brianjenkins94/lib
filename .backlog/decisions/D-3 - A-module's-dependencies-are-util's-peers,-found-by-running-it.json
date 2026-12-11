@@ -1,0 +1,10 @@
+{
+  "title": "A module's dependencies are util's peers, found by running it",
+  "features": [
+    "F-2",
+    "F-34"
+  ],
+  "context": "util is many modules, and a consumer uses a few. Some need the consumer's own copy: schema.ts merges zod schemas by instanceof, which a second copy breaks.",
+  "decision": "What a module imports is a peer of util, at *, and the runtime tests find it: a module is run with an import only lib's root satisfies made to fail, and a missing package is added to util's peerDependencies. * rather than latest, because pnpm refuses latest as a peer range.",
+  "consequences": "A consumer installs only what the modules it uses import. The peer list is written by the tests, not by hand. The ESLint toolchain is the exception, a dependency, so a consumer of the lint preset installs none of it."
+}

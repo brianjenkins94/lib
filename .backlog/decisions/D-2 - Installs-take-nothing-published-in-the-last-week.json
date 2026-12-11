@@ -1,0 +1,11 @@
+{
+  "title": "Installs take nothing published in the last week",
+  "features": [
+    "F-8",
+    "F-33"
+  ],
+  "context": "Dependencies float on latest and no lockfile is committed, so each install takes what's newest.",
+  "decision": "Every install takes the newest release that has been out for a week: silo install's rule for pnpm and npm, the setup action's 10080 minutes, and npm's --before where silo install can't run.",
+  "consequences": "Past the week's wait, pnpm takes a too-young latest back to the newest version old enough, release candidates included, so pnpmfile.mjs makes latest *, as npm's --before reads it.",
+  "alternatives": "A lockfile, with a task to update everything someday: new versions bring security fixes, and taking them as they come beats that task."
+}

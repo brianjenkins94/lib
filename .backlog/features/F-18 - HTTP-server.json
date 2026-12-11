@@ -1,0 +1,12 @@
+{
+  "title": "HTTP server",
+  "why": "A small router on node:http: routes like \"GET /path/*rest\", handlers that return a status, headers and a body, and a log span for each request. serveStatic serves files only inside its folder, and util-serve serves a site as Pages would, under /<repository>/. proxy forwards a request upstream with fetch and streams the answer back, dropping the headers fetch has already acted on. A tunnel puts a local server on a public URL, and open opens a URL in the system's browser.",
+  "parent": "F-2",
+  "owns": [
+    "util/open.ts",
+    "util/proxy.ts",
+    "util/scripts/serve.ts",
+    "util/server.ts",
+    "util/tunnel.ts"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "title": "silo's run ledger",
+  "why": "The .silo/ folder as every writer agrees on it, the editor, silo's command line and an MCP server alike: each file's path, whether it's shared or local, and the shape of what it holds. A run's envelope goes in .silo/runs/<user>.jsonl, so each person writes only their own file and merges are by line, and what a run observed goes in evidence/. These modules decide a line's shape and place, and paths.ts and runs.ts write it, finding the root without spawning git.",
+  "parent": "F-2",
+  "owns": [
+    "util/silo/evidence.ts",
+    "util/silo/layout.ts",
+    "util/silo/paths.ts",
+    "util/silo/runs.ts"
+  ]
+}

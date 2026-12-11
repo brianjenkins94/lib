@@ -4,49 +4,66 @@ import * as url from "node:url";
 import { __root } from "../../util/env";
 import * as fs from "../../util/fs";
 
-const packages = process.argv.slice(2);
+const files = process.argv.slice(2);
 
 // Resolve util's imports as if util were installed on its own, not inside this repo (see isolate.mjs).
 const isolate = url.pathToFileURL(path.join(__root, "test", "runtime", "isolate.mjs")).href;
 
-const items = packages.length > 0 ? packages : fs.glob(path.join(__root, "util", "**", "*.ts"), {
-	"exclude": function(fileName) {
-		return /(^|[\\/])(node_modules|scripts)([\\/]|$)/u.test(fileName);
-	}
-});
+// silo test runs each module with inline tests through this file, one at a time, and keeps its run. Run alone, it loads
+// the modules silo skips, those without, so every module's imports are still found.
+const items = files.length > 0
+	? files
+	: (await Array.fromAsync(fs.glob(path.join(__root, "util", "**", "*.ts"), {
+			"exclude": function(fileName) {
+				return /(^|[\\/])(node_modules|scripts)([\\/]|$)/u.test(fileName);
+			}
+		}))).filter((file) => !fs.readFileSync(file).includes("isEntry(import.meta)"));
 
-for await (const item of items) {
-	const command = packages.length > 0
-		? ["node", "--input-type=module", "--eval", `import "${item}";`]
-		: ["npx", "tsx", "--import", isolate, item];
+for (const item of items) {
+	const command = [
+		"npx",
+		"tsx",
+		"--import",
+		isolate,
+		item
+	];
 
 	console.log(">", command.join(" "));
-	let process = spawn(command[0], command.slice(1), {
+	let child = spawn(command[0], command.slice(1), {
 		"shell": true
 		//"stdio": "inherit"
 	});
 
+	const added = new Set<string>();
+
 	await new Promise<void>(function recurse(resolve, reject) {
 		const buffer = [];
 
-		process.stderr.on("data", function(chunk) {
+		child.stdout.pipe(process.stdout);
+		child.stderr.on("data", function(chunk) {
 			buffer.push(chunk);
 		});
 
-		process.on("close", async function(code) {
+		child.on("close", async function(code) {
 			if (code === 0) {
 				resolve();
 
 				return;
 			}
 
-			const [packageName] = /(?<=').*?(?=')/u.exec(Buffer.concat(buffer).toString());
+			const stderr = Buffer.concat(buffer).toString();
 
-			if (packageName.startsWith(".")) {
-				reject(new Error(`${item} has a broken relative import: ${packageName}`));
+			// Only a package is a peer to add. A missing module, the file itself or one it imports by path, is a failure.
+			const [, packageName] = /Cannot find package '([^']+)'/u.exec(stderr) ?? [];
+
+			if (packageName === undefined || added.has(packageName)) {
+				process.stderr.write(stderr);
+				reject(new Error(`${item} failed.`));
 
 				return;
 			}
+
+			added.add(packageName);
 
 			// Record the import as a PEER only — the point of this test: every util module's imports end up declared as
 			// util's peers, discovered by running each file rather than hand-maintaining a manifest per file. (`pnpm add
@@ -63,7 +80,12 @@ for await (const item of items) {
 			// autoInstallPeers installs the project's own missing peer; everything already present is only relinked, and
 			// --ignore-scripts skips re-running every dependency's build. --no-frozen-lockfile: in CI pnpm defaults to a
 			// frozen lockfile, which refuses exactly the manifest change we just made (ERR_PNPM_OUTDATED_LOCKFILE).
-			const install = ["--ignore-workspace", "install", "--ignore-scripts", "--no-frozen-lockfile"];
+			const install = [
+				"--ignore-workspace",
+				"install",
+				"--ignore-scripts",
+				"--no-frozen-lockfile"
+			];
 
 			console.log(">", ["pnpm", ...install].join(" "), `(after adding peer ${packageName})`);
 			const subprocess = spawn("pnpm", install, {
@@ -72,12 +94,18 @@ for await (const item of items) {
 				"stdio": "inherit"
 			});
 
-			await new Promise(function(resolve, reject) {
+			const installed = await new Promise(function(resolve) {
 				subprocess.on("close", resolve);
 			});
 
+			if (installed !== 0) {
+				reject(new Error(`Unable to install ${packageName}, a peer ${item} imports.`));
+
+				return;
+			}
+
 			console.log(">", command.join(" "));
-			process = spawn(command[0], command.slice(1), {
+			child = spawn(command[0], command.slice(1), {
 				"shell": true
 				//"stdio": "inherit"
 			});

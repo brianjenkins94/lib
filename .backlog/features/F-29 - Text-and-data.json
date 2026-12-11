@@ -1,0 +1,11 @@
+{
+  "title": "Text and data",
+  "why": "Pure helpers that run anywhere: case conversion, escaping HTML, dedent; cloneDeep, which copies plain objects and arrays and passes anything else by reference, and mergeDeep, which replaces arrays; JSON with comments; and SHA-256 by Web Crypto, so it hashes in a browser too.",
+  "parent": "F-2",
+  "owns": [
+    "util/hash.ts",
+    "util/json.ts",
+    "util/object.ts",
+    "util/text.ts"
+  ]
+}

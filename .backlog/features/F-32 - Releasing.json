@@ -1,0 +1,12 @@
+{
+  "title": "Releasing",
+  "why": "util-publish builds each publishable workspace and writes it to Pages as <name>@latest.tgz and @prerelease.tgz, with its page, then syncs its GitHub release, and publishes to npm only when NPM_TOKEN is set (D-1). The tarball is reproducible, so an unchanged package publishes the same bytes. A dependency on a sibling workspace by file: is published as that sibling's tarball on Pages, which a consumer can install. Its manifest drops scripts and gets its optional peers from @external imports (D-4). util-release keeps one release series per workspace, drafted or promoted by its version. A repository without a page of its own gets an index of its packages.",
+  "owns": [
+    "docs/",
+    "npm:semver",
+    "npm:tar-stream",
+    "util/scripts/pages.ts",
+    "util/scripts/publish.ts",
+    "util/scripts/release.ts"
+  ]
+}

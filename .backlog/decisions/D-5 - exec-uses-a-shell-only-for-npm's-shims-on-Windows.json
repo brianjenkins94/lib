@@ -1,0 +1,9 @@
+{
+  "title": "exec uses a shell only for npm's shims on Windows",
+  "features": [
+    "F-28"
+  ],
+  "context": "npm, pnpm, npx and yarn are .cmd shims on Windows, and since CVE-2024-27980 spawn throws EINVAL on a .cmd unless shell is true. A native binary never needs one.",
+  "decision": "shellFor turns the shell on for that family on Windows only, and quotes the arguments, since the shell parses the joined command again. Every call goes through it, instead of each caller remembering.",
+  "consequences": "Everything else runs without a shell, so its arguments are passed as they are."
+}

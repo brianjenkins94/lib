@@ -1,0 +1,10 @@
+{
+  "title": "silo's capability policy",
+  "why": "What code can do to the world (exec, net, eval, env, reading and writing files), found in its source, and whether a call is allowed: rules in .silo/policy.json and each person's own, matched by JSON Schema, and one decision core every gate shares, in Node, a browser or a service worker. What can't be analyzed counts as dangerous, and a secret is redlined on read (D-8).",
+  "parent": "F-2",
+  "owns": [
+    "util/silo/detect.ts",
+    "util/silo/enforce/",
+    "util/silo/policy.ts"
+  ]
+}

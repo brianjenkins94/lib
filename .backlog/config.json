@@ -1,0 +1,9 @@
+{
+  "prefixes": {
+    "decision": "D",
+    "feature": "F"
+  },
+  "api": [
+    "util/"
+  ]
+}

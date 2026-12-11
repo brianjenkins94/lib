@@ -1,0 +1,8 @@
+{
+  "title": "An MCP tool is gated in development only",
+  "features": [
+    "F-21"
+  ],
+  "context": "The capability gate works by rewriting a tool's node:fs and node:child_process imports, which happens in the Vite bridge that serves tools in development.",
+  "decision": "Served over stdio, as in production, a tool's calls aren't gated. It's trusted as reviewed in development, and keeps the registration gate and the run ledger."
+}

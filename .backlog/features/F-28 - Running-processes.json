@@ -1,0 +1,8 @@
+{
+  "title": "Running processes",
+  "why": "A process run with its exit code, stdout and stderr returned, rejecting only when it can't be started, so a caller never waits forever on a spawn that failed. The shell is decided once (D-5).",
+  "parent": "F-2",
+  "owns": [
+    "util/exec.ts"
+  ]
+}

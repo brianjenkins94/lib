@@ -1,0 +1,8 @@
+{
+  "title": "Logger",
+  "why": "Structured logs in spans, in Node and a browser, so a trace shows which code ran, inside what and for how long. A span's parent is the handle it was opened from: there's no ambient context. Diagnostics go to stderr and data to stdout (print), so a stdio MCP server's JSON-RPC stream stays clean. setTracer hands spans to a runtime's tracer, for Workers or OpenTelemetry.",
+  "parent": "F-2",
+  "owns": [
+    "util/logger.ts"
+  ]
+}

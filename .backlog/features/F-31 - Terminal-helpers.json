@@ -1,0 +1,10 @@
+{
+  "title": "Terminal helpers",
+  "why": "Prompts in a terminal (clack's, with a yes/no and a group whose answers add prompts), a folder printed as tree(1) does, and streams that split lines or keep what's written.",
+  "parent": "F-2",
+  "owns": [
+    "util/clack.ts",
+    "util/stream.ts",
+    "util/tree.ts"
+  ]
+}

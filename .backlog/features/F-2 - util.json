@@ -1,0 +1,7 @@
+{
+  "title": "util",
+  "why": "@brianjenkins94/util, the package other repositories install from Pages (F-32): whatever more than one repository needs. Its manifest gives the ESLint toolchain as dependencies, so a consumer of the lint preset installs none of it, and everything else a module imports as a peer (D-3), so a consumer installs only what the modules it uses need. Node 24 or newer.",
+  "owns": [
+    "util/package.json"
+  ]
+}

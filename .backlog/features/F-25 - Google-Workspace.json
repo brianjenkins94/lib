@@ -1,0 +1,8 @@
+{
+  "title": "Google Workspace",
+  "why": "Sheets read and written, a Doc appended to, and Drive folders found or made, signed in with a consent URL and a local callback, keeping the token in token.json.",
+  "parent": "F-2",
+  "owns": [
+    "util/google/"
+  ]
+}

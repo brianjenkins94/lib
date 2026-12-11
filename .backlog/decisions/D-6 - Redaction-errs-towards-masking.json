@@ -1,0 +1,10 @@
+{
+  "title": "Redaction errs towards masking",
+  "features": [
+    "F-24"
+  ],
+  "context": "A pattern can name a secret by its prefix, but many secrets have none.",
+  "decision": "A string is masked when a named pattern matches it or when it looks random enough, which masks some strings that aren't secret.",
+  "consequences": "A false positive loses a constant; a false negative leaks a secret.",
+  "alternatives": "A large catalog of patterns, each naming a secret: it still misses the unprefixed ones."
+}

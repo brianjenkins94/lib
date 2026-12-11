@@ -1,0 +1,8 @@
+{
+  "title": "private-repo-file-explorer",
+  "why": "A private repository shown as if it were public: a page like GitHub's that browses its files, built from lib's own tracked files without dotfiles for Pages, or served locally from a folder, hiding dotfiles and node_modules the same way.",
+  "owns": [
+    "npm:mime",
+    "packages/private-repo-file-explorer/"
+  ]
+}

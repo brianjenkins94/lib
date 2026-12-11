@@ -1,0 +1,12 @@
+{
+  "title": "lib's tests run through silo",
+  "features": [
+    "F-34"
+  ],
+  "answers": [
+    "F-34#runs"
+  ],
+  "context": "npm test ran lib's inline tests and kept no run, so backlog check counted none, and every feature with code failed test.none. silo and backlog are lib's own tools, and lib is where they're tried on a repository besides the editor.",
+  "decision": "npm test runs each module with inline tests through silo test --inline, with node.ts as its runner, and .silo/ is committed, as the editor's is. silo and backlog are devDependencies from the editor's Pages, as util is the editor's.",
+  "consequences": "lib installs util's own tarball from Pages, as the editor does: backlog takes util as a dev dependency, so its consumer brings util, and lib's util folder has no exports until it's published. lib's modules still import their siblings by tsconfig's paths. silo's published tarball needed a bin and backlog's URL, so lib's tests ran through silo only once the editor published those, after lib published the file: rewrite they're built with."
+}

@@ -1,0 +1,10 @@
+{
+  "title": "Async helpers",
+  "why": "mapAsync and its kin over arrays and objects, with a concurrency cap that keeps results in order, so a script that fetches N at a time doesn't write its own pool; until, which polls a probe until it gives a value or the time runs out, saying what it waited for; and sleep.",
+  "parent": "F-2",
+  "owns": [
+    "util/array.ts",
+    "util/sleep.ts",
+    "util/until.ts"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "title": "MCP servers",
+  "why": "An MCP tool written once (defineTool) is served the same way alone or beside HTTP routes: plain stdio in production; in development, through Vite, so an edit takes effect on the next call and breakpoints bind. A tool can ask its caller to confirm, one yes for each action, and in development its file, process and network calls go through silo's capability gate (D-9). Routes and tools are found from a folder of handlers, each file's exports bound by their shape.",
+  "parent": "F-2",
+  "owns": [
+    "util/mcp/",
+    "util/router/",
+    "util/vite/plugins/gateBuiltins.ts"
+  ]
+}

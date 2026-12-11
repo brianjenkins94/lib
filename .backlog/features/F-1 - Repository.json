@@ -1,0 +1,39 @@
+{
+  "title": "Repository",
+  "why": "lib's root: package.json's scripts build, lint, test and publish, each a tsx run of util/scripts or test/runtime; tsconfig.json maps @brianjenkins94/util/* to util/*, so lib imports its own modules by the name consumers use; eslint.config.ts applies util's preset (F-7) to lib, with each exception explained where it's made. Its devDependencies are what those scripts and lib's tests need installed.",
+  "owns": [
+    ".gitignore",
+    ".vscode/",
+    "LICENSE",
+    "README.md",
+    "VIBES.md",
+    "eslint.config.ts",
+    "npm:@brianjenkins94/backlog",
+    "npm:@brianjenkins94/util",
+    "npm:@stylistic/eslint-plugin",
+    "npm:@tsconfig/node-lts",
+    "npm:@types/node",
+    "npm:jiti",
+    "npm:json5",
+    "npm:module-from-string",
+    "npm:react-dom",
+    "npm:ts-morph",
+    "npm:ts2esm",
+    "npm:tsx",
+    "npm:typescript",
+    "npm:zod-from-json-schema",
+    "package.json",
+    "tsconfig.json"
+  ],
+  "questions": [
+    {
+      "id": "unused-dev-dependencies",
+      "text": "Nothing in lib imports @stylistic/eslint-plugin, json5, module-from-string, react-dom, ts-morph, ts2esm or zod-from-json-schema (git grep, outside the manifests and archive/). Are they dropped from package.json?"
+    },
+    {
+      "id": "vibes",
+      "text": "VIBES.md lists the files an agent wrote, and nothing checks it: three it lists (publish.sh, smoke.sh, tag.sh) are gone. Does what it says move into records, or is it dropped?"
+    }
+  ],
+  "untested": "It's configuration. CI's lint job (F-33) fails when lib stops linting under eslint.config.ts, and every job fails when package.json's scripts or tsconfig.json's paths stop resolving."
+}

@@ -1,0 +1,9 @@
+{
+  "title": "silo's test selection",
+  "why": "Which tests a change needs: untraced, new, failing, flaky, touched, a random audit, vouched for or resting, from each test's standing in CI's history and the vouches people keep in .silo/vouches/.",
+  "parent": "F-2",
+  "owns": [
+    "util/silo/outcomes.ts",
+    "util/silo/select.ts"
+  ]
+}

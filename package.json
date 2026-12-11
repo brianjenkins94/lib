@@ -9,10 +9,13 @@
     "postinstall": "npx tsx util/scripts/postinstall.ts",
     "publish": "npx tsx util/scripts/publish.ts",
     "purge": "find . \\( -name \"node_modules\" -or -name \"dist\" -or -name \"package-lock.json\" \\) -prune -exec rm -rf \"{}\" +;",
-    "test": "npx tsx test/runtime/node.ts"
+    "test": "silo test --inline --files \"util/*.ts,util/auth/*.ts,util/discovery/*.ts,util/fido/*.ts,util/google/*.ts,util/juvy/*.ts,util/mcp/*.ts,util/openapi/*.ts,util/playwright/*.ts,util/router/*.ts,util/silo/*.ts,util/vite/defaults.ts,util/vite/dev.ts,util/vite/external.ts,util/vite/plugins/*.ts,util/scripts/pages.ts,packages/private-repo-file-explorer/server.ts\" --run \"node --import tsx test/runtime/node.ts\" && npx tsx test/runtime/node.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "latest",
+    "@brianjenkins94/backlog": "https://brianjenkins94.github.io/editor/packages/backlog@latest.tgz",
+    "@brianjenkins94/silo": "https://brianjenkins94.github.io/editor/packages/silo@latest.tgz",
+    "@brianjenkins94/util": "https://brianjenkins94.github.io/lib/util@latest.tgz",
     "@eslint/js": "latest",
     "@stylistic/eslint-plugin": "latest",
     "@tsconfig/node-lts": "latest",

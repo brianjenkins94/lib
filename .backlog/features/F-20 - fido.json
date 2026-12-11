@@ -1,0 +1,11 @@
+{
+  "title": "fido",
+  "why": "fetch with what a script calling an API needs: a rate limit (100 a minute unless set), a GET retried with backoff that honors the server's rate-limit headers, a body parsed by its Content-Type, pages followed by Link or by count, and in debug a cache on disk and each request logged. It refuses a body on a GET. The limiter is a copy of Bottleneck, a project that's no longer kept, held outside lint. PersistentStore, its cache, is a JSON file of keys with expiry.",
+  "parent": "F-2",
+  "owns": [
+    "util/bottleneck.ts",
+    "util/events.ts",
+    "util/fido/",
+    "util/store.ts"
+  ]
+}

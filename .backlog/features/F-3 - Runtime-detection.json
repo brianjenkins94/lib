@@ -1,0 +1,8 @@
+{
+  "title": "Runtime detection",
+  "why": "Which runtime a module is in (Node, a browser, a Worker, CI, Windows), and isEntry(import.meta), which lets a module be imported and also run on its own with its inline tests. isEntry holds bundled as CommonJS, through a bin's symlink and in a browser, where it's false. A Worker and Node in a browser tab aren't a browser, so code that wants Node's modules still gets them there.",
+  "parent": "F-2",
+  "owns": [
+    "util/env.ts"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "title": "silo's program model",
+  "why": "A program's ways in (an extension's commands, hub requests, workers, MCP tools, command lines, buttons), keyed by what each is rather than where it's written, and its declarations as a graph, so a change anywhere a feature reaches is a change to that feature. It reads TypeScript's tree through a host, in Node or inside the editor's TS server.",
+  "parent": "F-2",
+  "owns": [
+    "util/silo/features.ts",
+    "util/silo/graph.ts",
+    "util/silo/ts-analysis.ts"
+  ]
+}

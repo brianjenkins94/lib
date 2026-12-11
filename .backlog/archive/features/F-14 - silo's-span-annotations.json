@@ -1,0 +1,8 @@
+{
+  "title": "silo's span annotations",
+  "why": "Notes kept on a BABLR span through edits: after an edit each is placed again, marked uncertain or orphaned, by a strategy scored over a corpus of edits, and stored as JSONL with tombstones.",
+  "parent": "F-2",
+  "owns": [
+    "util/silo/annotations.ts"
+  ]
+}

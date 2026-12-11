@@ -1,0 +1,9 @@
+{
+  "title": "Workspace build",
+  "why": "util-build runs every workspace's build script, components/ first, then packages/, then the rest, in parallel within each wave, and prints a failed build's output, so a broken build doesn't pass CI green.",
+  "parent": "F-2",
+  "owns": [
+    "util/scripts/build.ts"
+  ],
+  "untested": "It only runs each workspace's own build script: lib's and the editor's CI build jobs fail when it does."
+}

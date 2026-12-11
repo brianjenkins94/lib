@@ -1,0 +1,14 @@
+{
+  "title": "CI",
+  "why": "Every push to main is built, linted and tested, and one that passes is published by cd (F-32), from the commit CI passed, so a push that wasn't tested can't ship. After publishing, the smoke job installs each package from Pages and imports each of its exports. Other repositories use its setup action, which installs with the week's cooldown (F-8), and its deploy workflow.",
+  "owns": [
+    ".github/"
+  ],
+  "questions": [
+    {
+      "id": "backlog-check",
+      "text": "backlog check isn't in ci.yml: with 17 features failing test.none it would fail every push, and cd publishes only after a green ci. Is it added now, holding releases until each has a test or an untested reason, or once they do?"
+    }
+  ],
+  "untested": "It's what runs every other test. Every push runs ci.yml, and cd's smoke job checks what it published by installing it."
+}
