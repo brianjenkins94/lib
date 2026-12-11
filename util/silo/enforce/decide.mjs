@@ -1,6 +1,6 @@
 /**
- * Shared DECISION CORE for every enforcement backend (the in-process broker, the --import preload,
- * the Deno permission-broker, and — via ./broker — the browser/almostnode bindings). One brain so the
+ * Shared DECISION CORE for every enforcement backend (the in-process broker, the --import preload
+ * and — via ./broker — the browser/almostnode bindings). One brain so the
  * redline list + JUDICIAL contract can't drift.
  *
  *   redline(scope)  — is this scope on BERNARD's catastrophic list? (conservative; over-flag = safe)

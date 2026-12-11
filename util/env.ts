@@ -18,8 +18,6 @@ export const isCI = Boolean(process.env["CI"]) === true;
 
 const isBun = ("self" in globalThis && "Bun" in globalThis.self) || "Bun" in globalThis;
 
-const isDeno = ("self" in globalThis && "Deno" in globalThis.self) || "Deno" in globalThis;
-
 const isNode = !isBun && ("self" in globalThis && "process" in globalThis.self) || "process" in globalThis;
 
 /** Cloudflare Workers has `self.addEventListener` and Node's `process`, so it would otherwise pass for a browser and
@@ -31,10 +29,10 @@ export const isWorkers = globalThis.navigator?.userAgent === "Cloudflare-Workers
  *  browser's bundle has no `process`, or a stand-in without it. */
 const isNodeRuntime = typeof (globalThis as { "process"?: { "getBuiltinModule"?: unknown } }).process?.getBuiltinModule === "function";
 
-export const isBrowser = !isWorkers && !isNodeRuntime && (!isBun && !isDeno && ("self" in globalThis && "addEventListener" in globalThis.self) || "window" in globalThis);
+export const isBrowser = !isWorkers && !isNodeRuntime && (!isBun && ("self" in globalThis && "addEventListener" in globalThis.self) || "window" in globalThis);
 
 export function getRuntime() {
-	return isWorkers ? "workers" : isBrowser ? "browser" : isBun ? "bun" : isDeno ? "deno" : isNode ? "node" : "unknown";
+	return isWorkers ? "workers" : isBrowser ? "browser" : isBun ? "bun" : isNode ? "node" : "unknown";
 }
 
 /**

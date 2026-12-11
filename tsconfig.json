@@ -31,5 +31,5 @@
     //"useUnknownInCatchVariables": true
     "target": "ESNext"
   },
-  "exclude": ["node_modules", "**/dist", "test/runtime/deno.ts"]
+  "exclude": ["node_modules", "**/dist"]
 }

@@ -549,8 +549,8 @@ if (isEntry(import.meta)) {
 				]));
 
 		// vite only built the .ts entries; also ship hand-written .mjs/.cjs source verbatim — files node
-		// loads directly at runtime (silo's `node --import` preload + the broker it injects, the Deno
-		// backend, the cooldown installer), which genuinely can't be .ts. Keyed workspace-relative.
+		// loads directly at runtime (silo's `node --import` preload + the broker it injects, the
+		// cooldown installer), which genuinely can't be .ts. Keyed workspace-relative.
 			await find(path.join(__root, workspace)).name("*.{mjs,cjs}").prune((dir) => dir.includes("node_modules") || isNested(dir + path.sep) || isHidden(dir)).exec(async (absolute) => {
 				files[path.relative(path.join(__root, workspace), absolute).replace(/\\/gu, "/")] = await fs.readFile(absolute, { "encoding": null });
 			}, { "concurrency": 16 });

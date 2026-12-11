@@ -566,9 +566,6 @@ FodyWeavers.xsd
 
 # [Addenda]
 
-# deno lockfile
-deno.lock
-
 # npm lockfile
 package-lock.json
 
