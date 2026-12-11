@@ -162,7 +162,7 @@ export const TYPES: Record<string, string[]> = {
 	"number": ["is", "is_not", "is_any_of", "schema"],
 	"boolean": ["is", "is_not"],
 	"array": ["is", "includes", "schema"],
-	// A place in the code: one statement, by its span reference (annotations.ts) — the same place, or not.
+	// A place in the code: one statement, by its span reference (the editor's editor-api spans.ts) — the same place, or not.
 	"span": ["is"]
 };
 
@@ -191,7 +191,7 @@ export const TARGETS: Record<string, Target> = {
 	"version": { "label": "version", "type_id": "string", "schema": { "type": "string" }, "description": "That package's version" },
 	// `command-line`: written as you'd type them after `node file.js` (an annotation, for an editor's input).
 	"process.argv": { "label": "process.argv", "type_id": "array", "schema": { "type": "array", "items": { "type": "string" }, "format": "command-line" }, "description": "The program's arguments" },
-	// `span`: a span reference (annotations.ts SpanRef) — found again through edits, as an authored annotation is. At a
+	// `span`: a span reference (the editor's editor-api spans.ts SpanRef) — found again through edits, as an authored annotation is. At a
 	// stop, the subject's `at` is the reference of a rule placed there; a variable in scope is `variables.<name>` (named
 	// per stop, so its host adds it to the catalog).
 	"at": { "label": "at", "type_id": "span", "schema": { "type": "object", "format": "span" }, "description": "Where in the code: a statement, followed through edits" },
