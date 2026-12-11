@@ -1,6 +1,6 @@
+import type { FileFinder } from "@brianjenkins94/util/find";
 import type { Abortable } from "node:events";
 import type { OpenMode } from "node:fs";
-import type { FileFinder } from "@brianjenkins94/util/find";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -42,12 +42,20 @@ function matchDirectory(directory: string, target: ClosestTarget): string | unde
 	if (typeof target === "function") {
 		const hit = target(directory);
 
-		return typeof hit === "string" ? hit : hit ? directory : undefined;
+		if (typeof hit === "string") {
+			return hit;
+		}
+
+		return hit
+			? directory
+			: undefined;
 	}
 
 	const candidate = path.join(directory, target);
 
-	return fs.existsSync(candidate) ? candidate : undefined;
+	return fs.existsSync(candidate)
+		? candidate
+		: undefined;
 }
 
 /**
@@ -58,7 +66,9 @@ function matchDirectory(directory: string, target: ClosestTarget): string | unde
  * eligible — e.g. `closest(dir, "package.json")`.
  */
 export function closest(start: string, target: ClosestTarget, options: { "until"?: string } = {}): string | undefined {
-	const until = options.until === undefined ? undefined : path.resolve(options.until);
+	const until = options.until === undefined
+		? undefined
+		: path.resolve(options.until);
 
 	for (let directory = path.resolve(start); ; directory = path.dirname(directory)) {
 		const hit = matchDirectory(directory, target);
@@ -76,7 +86,9 @@ export function closest(start: string, target: ClosestTarget, options: { "until"
 /** Like `closest`, but collects EVERY match up the tree (nearest first) — the analogue of jQuery
  *  `.parents()` (except, like `.closest()`, `start` itself is included). */
 export function parents(start: string, target: ClosestTarget, options: { "until"?: string } = {}): string[] {
-	const until = options.until === undefined ? undefined : path.resolve(options.until);
+	const until = options.until === undefined
+		? undefined
+		: path.resolve(options.until);
 	const matches: string[] = [];
 
 	for (let directory = path.resolve(start); ; directory = path.dirname(directory)) {
@@ -126,7 +138,9 @@ function gitignorePruner(gitignore: string): (relative: string) => boolean {
 			const body = line.replace(/^\//u, "").replace(/\/$/u, "");
 			const escaped = body.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replace(/\*\*/gu, "\0").replace(/\*/gu, "[^/]*").replace(/\0/gu, ".*");
 
-			return new RegExp(anchored || body.includes("/") ? `^${escaped}$` : `(?:^|/)${escaped}$`, "u");
+			return new RegExp(anchored || body.includes("/")
+				? `^${escaped}$`
+				: `(?:^|/)${escaped}$`, "u");
 		});
 
 	return (relative) => patterns.some((pattern) => pattern.test(relative));
@@ -156,6 +170,7 @@ export async function findWorkspaces(cwd: string = process.cwd()): Promise<Works
 
 	const ignored = gitignorePruner(gitignore);
 
+	// eslint-disable-next-line require-atomic-updates -- Two calls racing here import the same module, so either assignment caches the same function.
 	find ??= (await import("@brianjenkins94/util/find")).find;
 
 	// A manifest one dir deep sits at find-depth 2 (`foo/package.json`), two dirs deep at depth 3
@@ -186,6 +201,8 @@ export async function findWorkspaces(cwd: string = process.cwd()): Promise<Works
 			packageJson = JSON.parse(fs.readFileSync(manifest, "utf8"));
 		} catch { /* present but invalid JSON → nameless, non-private */ }
 
-		return [{ "dir": dir, "name": packageJson["name"], "private": packageJson["private"] === true }];
+		return [
+			{ "dir": dir, "name": packageJson["name"], "private": packageJson["private"] === true }
+		];
 	}).sort((left, right) => left.dir.localeCompare(right.dir));
 }

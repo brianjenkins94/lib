@@ -1,10 +1,10 @@
-import type { PluginOption } from "vite";
 import type { Plugin as EsbuildPlugin } from "esbuild";
 import type { Plugin as RolldownPlugin } from "rolldown";
+import type { PluginOption } from "vite";
 import { builtinModules } from "node:module";
 import * as url from "node:url";
-import { defineEnv } from "unenv";
 import { externalSpecifiers } from "@brianjenkins94/util/vite/external";
+import { defineEnv } from "unenv";
 
 /**
  * Node's built-ins for a browser bundle: unenv's (https://github.com/unjs/unenv — what esm.sh and Cloudflare's Node
@@ -27,13 +27,19 @@ const isUnenv = (importer: string | undefined): boolean => importer !== undefine
 function unenvFile(id: string, importer: string | undefined, builtins: ReadonlySet<string>): string | undefined {
 	const file = env.alias[id];
 
-	return file !== undefined && (builtins.has(base(id)) || isUnenv(importer)) ? file : undefined;
+	return file !== undefined && (builtins.has(base(id)) || isUnenv(importer))
+		? file
+		: undefined;
 }
 
 /** unenv's globals, as rolldown's `transform.inject` takes them. */
 const GLOBALS = env.inject as Record<string, string | [string, string]>;
 
-const INJECTED = { "rolldownOptions": { "transform": { "inject": GLOBALS } } };
+const INJECTED = {
+	"rolldownOptions": {
+		"transform": { "inject": GLOBALS }
+	}
+};
 
 /**
  * Externalize `@external`-annotated dynamic imports (see util/vite/external.ts) that a consuming app may not
@@ -64,7 +70,9 @@ export function externalOptionalDeps(): PluginOption {
 			// Installed → let normal resolution bundle it; absent → leave it a runtime import.
 			const resolved = await this.resolve(id, importer, { "skipSelf": true });
 
-			return resolved === null ? { "id": id, "external": true } : undefined;
+			return resolved === null
+				? { "id": id, "external": true }
+				: undefined;
 		}
 	} as PluginOption;
 }
@@ -101,11 +109,12 @@ const NODE_GLOBALS = url.fileURLToPath(new URL("./nodeGlobals.ts", import.meta.u
 export function polyfillNodeEsbuild(builtins: readonly string[] = builtinModules): EsbuildPlugin {
 	const listed = new Set(builtins.map(base));
 	// esbuild filters run on Go's RE2 (no `u` flag); builtin names are `[a-z_/]` so no escaping needed.
+	// eslint-disable-next-line require-unicode-regexp -- esbuild runs this filter on Go's RE2, which has no `u` flag.
 	const filter = new RegExp(`^(?:node:)?(?:${builtinModules.join("|")})(?:/.*)?$`);
 
 	return {
 		"name": "polyfill-node-esbuild",
-		setup(build) {
+		"setup": function(build) {
 			// A pre-bundled dep's `import.meta.url` is its .vite/deps chunk URL, not the app's;
 			// point it at the page instead (mirrors the render pipeline). Node-path helpers that
 			// consume it still guard for a non-file: URL (see util/env.ts). Existing defines win.
@@ -115,13 +124,18 @@ export function polyfillNodeEsbuild(builtins: readonly string[] = builtinModules
 			// pass (write:true). Inject only in the optimize pass; during scan it would error out
 			// ("injected path cannot be marked as external") and abort dependency discovery.
 			if (build.initialOptions.write !== false) {
-				build.initialOptions.inject = [...build.initialOptions.inject ?? [], NODE_GLOBALS];
+				build.initialOptions.inject = [
+					...build.initialOptions.inject ?? [],
+					NODE_GLOBALS
+				];
 			}
 
 			build.onResolve({ "filter": filter }, (args) => {
 				const file = unenvFile(args.path, args.importer, listed);
 
-				return file === undefined ? undefined : { "path": file };
+				return file === undefined
+					? undefined
+					: { "path": file };
 			});
 		}
 	};

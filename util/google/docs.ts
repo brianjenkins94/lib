@@ -65,6 +65,7 @@ export class Doc {
 		});
 	}
 
+	/* eslint-disable ts/class-methods-use-this, ts/no-empty-function -- What follows is placeholders for the Docs requests listed below, part of Doc's public shape but not yet built. */
 	public async getAsMarkdown() {
 		//return new GoogleDocument({ "document": await this.get() }).toMarkdown();
 	}
@@ -130,4 +131,5 @@ export class Doc {
 	public horizontalRule() {
 
 	}
+	/* eslint-enable ts/class-methods-use-this, ts/no-empty-function */
 }

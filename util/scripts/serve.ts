@@ -1,10 +1,10 @@
 import * as path from "node:path";
 import { isEntry } from "@brianjenkins94/util/env";
-import { log } from "@brianjenkins94/util/logger";
 import * as fs from "@brianjenkins94/util/fs";
-import { createServer, serveStatic } from "@brianjenkins94/util/server";
 import { juvy } from "@brianjenkins94/util/juvy";
 import { command, run } from "@brianjenkins94/util/juvy/cli";
+import { log } from "@brianjenkins94/util/logger";
+import { createServer, serveStatic } from "@brianjenkins94/util/server";
 
 type Server = ReturnType<typeof createServer>;
 
@@ -33,10 +33,18 @@ export async function discoverServeConfig(root = process.cwd()): Promise<Require
 	let dir = root;
 
 	for (const candidate of ["docs", "_site"].map((name) => path.resolve(root, name))) {
-		if (await exists(candidate)) { dir = candidate; break; }
+		if (await exists(candidate)) {
+			dir = candidate;
+			break;
+		}
 	}
 
-	return { dir, "port": process.env["PORT"] !== undefined ? Number(process.env["PORT"]) : 3000 };
+	return {
+		"dir": dir,
+		"port": process.env["PORT"] !== undefined
+			? Number(process.env["PORT"])
+			: 3000
+	};
 }
 
 /**
@@ -68,7 +76,12 @@ export async function serve(options: ServeStaticOptions = {}): Promise<Server> {
 
 	return new Promise((resolve) => {
 		server.listen(port, () => {
-			log.info("serving static", { dir, "url": `http://localhost:${port}${base ? "/" + base : ""}/` });
+			log.info("serving static", {
+				"dir": dir,
+				"url": `http://localhost:${port}${base
+					? "/" + base
+					: ""}/`
+			});
 			resolve(server);
 		});
 	});
@@ -82,15 +95,37 @@ if (isEntry(import.meta)) {
 	const discovered = await discoverServeConfig();
 
 	const config = juvy({
-		"dir": { "format": String, "default": discovered.dir, "positional": true, "env": false, "doc": "Directory to serve (default: docs/, _site/, or .)." },
-		"port": { "format": "port", "default": discovered.port, "short": "p", "env": "PREVIEW_PORT", "doc": "Port to listen on ($PREVIEW_PORT, else $PORT)." },
-		"base": { "format": String, "default": "", "short": "b", "env": "PAGES_BASE", "doc": "Mount under /<base> (mirror a Pages /<repo>/ deploy; $PAGES_BASE)." }
+		"dir": {
+			"format": String,
+			"default": discovered.dir,
+			"positional": true,
+			"env": false,
+			"doc": "Directory to serve (default: docs/, _site/, or .)."
+		},
+		"port": {
+			"format": "port",
+			"default": discovered.port,
+			"short": "p",
+			"env": "PREVIEW_PORT",
+			"doc": "Port to listen on ($PREVIEW_PORT, else $PORT)."
+		},
+		"base": {
+			"format": String,
+			"default": "",
+			"short": "b",
+			"env": "PAGES_BASE",
+			"doc": "Mount under /<base> (mirror a Pages /<repo>/ deploy; $PAGES_BASE)."
+		}
 	});
 
 	await run(command({
 		"name": "util-serve",
 		"description": "Serve a directory of static files (a local GitHub Pages mirror).",
-		config,
-		"handler": (cfg) => serve({ "dir": cfg.get("dir"), "port": cfg.get("port"), "base": cfg.get("base") })
+		"config": config,
+		"handler": (cfg) => serve({
+			"dir": cfg.get("dir"),
+			"port": cfg.get("port"),
+			"base": cfg.get("base")
+		})
 	}), { "exit": false });
 }

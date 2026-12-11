@@ -13,6 +13,7 @@ try {
 	createTable = (await import("table")).table;
 } catch (error) {}
 
+// eslint-disable-next-line ts/require-await -- Callers await `table`, so it stays a promise.
 export async function table(data, options = defaultOptions) {
 	if (typeof data === "object" && !Array.isArray(data)) {
 		data = Object.entries(data);
@@ -35,7 +36,10 @@ export function parse() {
 		...table.tBodies[0].rows
 	];
 
-	const headings = [...rows.shift().cells].map(function(heading) {
+	const headings = [
+		...rows.shift().cells
+	].map(function(heading) {
+		// eslint-disable-next-line unicorn/prefer-dom-node-text-content -- A scraped table means the text as rendered, which `textContent` isn't.
 		return heading.innerText.toLowerCase()
 			.replace(/[\s\-_]+(.)/gu, function(_, match) {
 				return match.toUpperCase();
@@ -44,8 +48,8 @@ export function parse() {
 	});
 
 	return rows.map(function(row) {
-		if (row.cells[0] === undefined || row.cells[0].getAttribute("colspan") !== null) {
-			return;
+		if (row.cells[0]?.getAttribute("colspan") !== null) {
+			return undefined;
 		}
 
 		return [...row.cells].reduce(function(previous, current, index) {
@@ -54,9 +58,11 @@ export function parse() {
 			if (current.children.length > 0 && /time/ui.test(current.children[0]?.tagName) && current.children[0].getAttribute("datetime") !== null) {
 				cell = new Date(current.children[0].getAttribute("datetime")).getTime();
 			} else if (/\bdate\b/ui.test(headings[index])) {
+				// eslint-disable-next-line unicorn/prefer-dom-node-text-content -- A scraped table means the text as rendered, which `textContent` isn't.
 				cell = new Date(current.innerText).getTime();
 			}
 
+			// eslint-disable-next-line unicorn/prefer-dom-node-text-content -- A scraped table means the text as rendered, which `textContent` isn't.
 			previous[headings[index]] = cell ?? current.innerText.trim();
 
 			return previous;

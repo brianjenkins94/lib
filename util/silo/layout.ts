@@ -63,7 +63,9 @@ export const GITATTRIBUTES = "*.jsonl merge=union\n";
 export function slug(value: string): string | undefined {
 	const result = value.toLowerCase().replace(/[^a-z0-9._-]+/gu, "-").replace(/^-+|-+$/gu, "");
 
-	return result === "" ? undefined : result;
+	return result === ""
+		? undefined
+		: result;
 }
 
 /** A user as a file name: their slug, or `local` when there's none. */
@@ -121,7 +123,9 @@ export const VOUCHES_DIR = `${SILO_DIR}/vouches`;
 
 /** Where `user`'s run envelopes go: shared runs in `runs/`, local ones in `local/runs/`. */
 export function runsPath(user: string, scope: RunScope = "shared"): string {
-	return `${scope === "local" ? LOCAL_DIR : SILO_DIR}/runs/${userFile(user)}.jsonl`;
+	return `${scope === "local"
+		? LOCAL_DIR
+		: SILO_DIR}/runs/${userFile(user)}.jsonl`;
 }
 
 /** Where `user`'s runs in an environment (`environmentKey`, ./evidence) keep what they observed of `file`: committed,
@@ -157,17 +161,25 @@ export const samplesPath = (file: string): string => `${LOCAL_DIR}/samples/${fil
 /** The version of each file's shape this silo writes and reads (the header). `policy.json` keeps
  *  its own as it always has (./policy); evidence and annotations name how their spans are made
  *  (`"key": "bablr1"`) instead. A file or line written before it had one is version 1. */
-export const VERSIONS = { "features": 2, "baseline": 1, "runs": 1, "vouches": 1 } as const;
+export const VERSIONS = {
+	"features": 2,
+	"baseline": 1,
+	"runs": 1,
+	"vouches": 1
+} as const;
 
 /** Whether `value` (a parsed line or file) is of `version` or none (written before versions): what a reader may read. */
 export function readable(value: unknown, version: number): boolean {
-	const stated = typeof value === "object" && value !== null ? (value as { "version"?: unknown }).version : undefined;
+	const stated = typeof value === "object" && value !== null
+		? (value as { "version"?: unknown }).version
+		: undefined;
 
 	return stated === undefined || stated === version;
 }
 
 /** An error saying `file` is of a version this silo doesn't know, for a reader of a whole file to throw: it must not
  *  read it as its own, nor write over it. */
+// eslint-disable-next-line ts/no-base-to-string -- A stated version is what the file holds, whatever its type, and the message shows it as written.
 export const unreadable = (file: string, stated: unknown, version: number): Error => new Error(`${file} is version ${String(stated)}; this silo reads version ${String(version)}. Update silo to read or write it.`);
 
 /** A whole file's parsed value, if it's of `version` or none; else it throws (`unreadable`). */
@@ -181,45 +193,47 @@ export function checked<Value>(file: string, value: Value, version: number): Val
 
 /** `value` with its `version` first, the rest as it was (a field this silo doesn't know kept): what a writer writes. */
 export function versioned<Value extends object>(value: Value, version: number): Value & { "version": number } {
-	return { "version": version, ...value, ...{ "version": version } };
+	return {
+		"version": version,
+		...value,
+		...{ "version": version }
+	};
 }
 
 if (isEntry(import.meta)) {
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 
-		// Each person's files are their own, a folder per kind; machine-only files under local/.
-		assert.equal(userPolicyPath("Ada L"), ".silo/policy/ada-l.json");
-		assert.equal(vouchesPath(""), ".silo/vouches/local.jsonl", "no usable name: `local`");
-		assert.equal(runsPath("ada"), ".silo/runs/ada.jsonl");
-		assert.equal(versionsPath(), ".silo/versions.json");
-		assert.equal(runsPath("ada", "local"), ".silo/local/runs/ada.jsonl");
-		assert.equal(evidencePathFor("ada", "laptop.tsval.chromium-140.macos", "src/a.ts"), ".silo/evidence/ada/laptop.tsval.chromium-140.macos/src/a.ts.jsonl");
-		assert.equal(annotationsPath("Notes", "ada", "src/a.ts"), ".silo/notes/ada/src/a.ts.jsonl");
-		assert.equal(localTracesPath("src/a.ts"), ".silo/local/traces/src/a.ts.jsonl");
-		assert.equal(POLICY_GLOB, "**/.silo/{policy.json,policy/*.json}");
-		assert.deepEqual(GITIGNORE.split("\n").filter(Boolean), ["!*", "/local/"], "everything in git, /local/ out");
+	// Each person's files are their own, a folder per kind; machine-only files under local/.
+	assert.equal(userPolicyPath("Ada L"), ".silo/policy/ada-l.json");
+	assert.equal(vouchesPath(""), ".silo/vouches/local.jsonl", "no usable name: `local`");
+	assert.equal(runsPath("ada"), ".silo/runs/ada.jsonl");
+	assert.equal(versionsPath(), ".silo/versions.json");
+	assert.equal(runsPath("ada", "local"), ".silo/local/runs/ada.jsonl");
+	assert.equal(evidencePathFor("ada", "laptop.tsval.chromium-140.macos", "src/a.ts"), ".silo/evidence/ada/laptop.tsval.chromium-140.macos/src/a.ts.jsonl");
+	assert.equal(annotationsPath("Notes", "ada", "src/a.ts"), ".silo/notes/ada/src/a.ts.jsonl");
+	assert.equal(localTracesPath("src/a.ts"), ".silo/local/traces/src/a.ts.jsonl");
+	assert.equal(POLICY_GLOB, "**/.silo/{policy.json,policy/*.json}");
+	assert.deepEqual(GITIGNORE.split("\n").filter(Boolean), ["!*", "/local/"], "everything in git, /local/ out");
 
-		// Seeding puts silo's lines first and keeps a person's after them.
-		assert.equal(withLines("", GITIGNORE), "!*\n/local/\n");
-		assert.equal(withLines("node_modules", GITIGNORE), "!*\n/local/\nnode_modules\n");
-		assert.equal(withLines("!*\n/local/\n*.log\n", GITIGNORE), undefined, "nothing missing: nothing to write");
+	// Seeding puts silo's lines first and keeps a person's after them.
+	assert.equal(withLines("", GITIGNORE), "!*\n/local/\n");
+	assert.equal(withLines("node_modules", GITIGNORE), "!*\n/local/\nnode_modules\n");
+	assert.equal(withLines("!*\n/local/\n*.log\n", GITIGNORE), undefined, "nothing missing: nothing to write");
 
-		// Before `!*`, `/local/` alone: `!*` goes in before it, not after, where it would let local/ back in.
-		assert.equal(withLines("/local/\n*.log\n", GITIGNORE), "!*\n/local/\n*.log\n");
+	// Before `!*`, `/local/` alone: `!*` goes in before it, not after, where it would let local/ back in.
+	assert.equal(withLines("/local/\n*.log\n", GITIGNORE), "!*\n/local/\n*.log\n");
 
-		// The unanchored `local/` silo once seeded is replaced, a person's lines kept.
-		assert.equal(withLines("local/\n", GITIGNORE), "!*\n/local/\n");
-		assert.equal(withLines("*.log\nlocal/\n", GITIGNORE), "!*\n/local/\n*.log\n");
-		assert.equal(withLines("*.jsonl merge=union\n", GITATTRIBUTES), undefined);
+	// The unanchored `local/` silo once seeded is replaced, a person's lines kept.
+	assert.equal(withLines("local/\n", GITIGNORE), "!*\n/local/\n");
+	assert.equal(withLines("*.log\nlocal/\n", GITIGNORE), "!*\n/local/\n*.log\n");
+	assert.equal(withLines("*.jsonl merge=union\n", GITATTRIBUTES), undefined);
 
-		// A version: none is the first; another isn't this silo's to read.
-		assert.ok(readable({ "test": "a" }, 1));
-		assert.ok(readable({ "version": 1 }, 1));
-		assert.ok(!readable({ "version": 2 }, 1));
-		assert.match(unreadable(".silo/features/saving.json", 3, 2).message, /version 3; this silo reads version 2/u);
-		assert.equal(featurePath("Say \"hi\" to Ada's notes"), ".silo/features/say-hi-to-ada-s-notes.json");
-		assert.deepEqual(Object.keys(versioned({ "packages": {}, "version": 0, "later": true }, 1)), ["version", "packages", "later"]);
-		assert.throws(() => checked(".silo/baseline.json", { "version": 2 }, 1), /baseline\.json is version 2/u);
-	})();
+	// A version: none is the first; another isn't this silo's to read.
+	assert.ok(readable({ "test": "a" }, 1));
+	assert.ok(readable({ "version": 1 }, 1));
+	assert.ok(!readable({ "version": 2 }, 1));
+	assert.match(unreadable(".silo/features/saving.json", 3, 2).message, /version 3; this silo reads version 2/u);
+	assert.equal(featurePath("Say \"hi\" to Ada's notes"), ".silo/features/say-hi-to-ada-s-notes.json");
+	assert.deepEqual(Object.keys(versioned({ "packages": {}, "version": 0, "later": true }, 1)), ["version", "packages", "later"]);
+	assert.throws(() => checked(".silo/baseline.json", { "version": 2 }, 1), /baseline\.json is version 2/u);
 }

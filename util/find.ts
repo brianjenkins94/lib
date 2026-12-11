@@ -75,7 +75,9 @@ abstract class Finder<Item> {
 	public async exec<Mapped>(callback?: (item: Item, index: number, items: Item[]) => Mapped | Promise<Mapped>, options: { "concurrency"?: number } = {}): Promise<Item[] | Mapped[]> {
 		const items = await Array.fromAsync(this);
 
-		return callback === undefined ? items : mapAsync(items, callback, options);
+		return callback === undefined
+			? items
+			: mapAsync(items, callback, options);
 	}
 
 	/** Stream the matches instead of collecting them: `for await (const hit of find(root).name("*.log"))`. On the
@@ -84,8 +86,6 @@ abstract class Finder<Item> {
 	public [Symbol.asyncIterator](): AsyncIterator<Item> {
 		return this.iterate();
 	}
-
-	protected abstract iterate(): AsyncGenerator<Item>;
 
 	protected matchesType(isContainer: boolean): boolean {
 		return this.criteria.type === undefined || (this.criteria.type === "d") === isContainer;
@@ -98,6 +98,8 @@ abstract class Finder<Item> {
 	protected mayDescend(container: string, depth: number): boolean {
 		return (this.criteria.maxDepth === undefined || depth < this.criteria.maxDepth) && !(this.criteria.prune?.(container) ?? false);
 	}
+
+	protected abstract iterate(): AsyncGenerator<Item>;
 }
 
 /**
@@ -130,7 +132,7 @@ export class FileFinder extends Finder<string> {
 	private async *descend(directory: string, depth: number): AsyncGenerator<string> {
 		const entries = await fs.readdir(directory, { "withFileTypes": true });
 
-		entries.sort((a, b) => a.name.localeCompare(b.name));
+		entries.sort((left, right) => left.name.localeCompare(right.name));
 
 		for (const entry of entries) {
 			const candidate = path.join(directory, entry.name);
@@ -182,11 +184,22 @@ export class NodeFinder extends Finder<Match> {
 	protected async *iterate(): AsyncGenerator<Match> {
 		const { "default": objectScan } = await import(/*! @external */ "object-scan");
 		const { name, maxDepth, prune } = this.criteria;
-		const needles = this.needles.length > 0 ? this.needles : [name === undefined ? "**" : `**.${globToNeedle(name)}`];
+		const needles = this.needles.length > 0
+			? this.needles
+			: [
+					name === undefined
+						? "**"
+						: `**.${globToNeedle(name)}`
+				];
 
 		// object-scan never reports the root; find does, so add it under the same criteria (no key to glob).
 		if (this.needles.length === 0 && name === undefined && this.matchesType(true)) {
-			yield { "path": "", "key": "", "value": this.root, "parent": undefined };
+			yield {
+				"path": "",
+				"key": "",
+				"value": this.root,
+				"parent": undefined
+			};
 		}
 
 		if (!this.mayDescend("", 0)) {
@@ -198,7 +211,12 @@ export class NodeFinder extends Finder<Match> {
 			"reverse": false,
 			"breakFn": ({ key, depth, isCircular }) => isCircular || (maxDepth !== undefined && depth >= maxDepth) || (prune?.(pointerOf(key)) ?? false),
 			"filterFn": ({ isLeaf }) => this.matchesType(!isLeaf),
-			"rtn": ({ key, value, property, parent }) => ({ "path": pointerOf(key), "key": String(property), "value": value, "parent": parent })
+			"rtn": ({ key, value, property, parent }) => ({
+				"path": pointerOf(key),
+				"key": String(property),
+				"value": value,
+				"parent": parent
+			})
 		})(this.root) as Match[];
 	}
 }
@@ -206,5 +224,7 @@ export class NodeFinder extends Finder<Match> {
 export function find(root: string): FileFinder;
 export function find(root: object): NodeFinder;
 export function find(root: string | object): FileFinder | NodeFinder {
-	return typeof root === "string" ? new FileFinder(root) : new NodeFinder(root);
+	return typeof root === "string"
+		? new FileFinder(root)
+		: new NodeFinder(root);
 }

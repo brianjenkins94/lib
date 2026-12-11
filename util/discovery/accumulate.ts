@@ -39,7 +39,16 @@ export interface AccumulatedEndpoint {
 }
 
 /** Common pagination query params — hidden from modeled query inputs when an endpoint paginates. */
-const PAGINATION_PARAMS = new Set(["page", "perpage", "per_page", "pagesize", "page_size", "offset", "limit", "cursor"]);
+const PAGINATION_PARAMS = new Set([
+	"page",
+	"perpage",
+	"per_page",
+	"pagesize",
+	"page_size",
+	"offset",
+	"limit",
+	"cursor"
+]);
 
 /** A response body shaped like a page: a numeric total/count field alongside an array field. */
 function looksPaginatedBody(body: unknown): boolean {
@@ -65,7 +74,9 @@ export function endpointKey(method: string, pathPattern: string): string {
 
 /** Infer + merge a set of bodies into one JSON Schema (undefined when there are none). */
 function mergedJsonSchema(bodies: unknown[]): Record<string, unknown> | undefined {
-	return bodies.length === 0 ? undefined : toJsonSchema(mergeSchemas(bodies.map(inferFromValue)));
+	return bodies.length === 0
+		? undefined
+		: toJsonSchema(mergeSchemas(bodies.map(inferFromValue)));
 }
 
 /** Group observations by endpoint and merge their bodies into typed JSON Schemas. */
@@ -87,7 +98,7 @@ export function accumulate(observations: Observation[]): AccumulatedEndpoint[] {
 	const result: AccumulatedEndpoint[] = [];
 
 	for (const group of groups.values()) {
-		const first = group[0];
+		const [first] = group;
 
 		// Response schemas are grouped by status (200 and 404 have different shapes — OpenAPI models
 		// them separately); the request schema merges every observed payload regardless of status.
@@ -121,16 +132,17 @@ export function accumulate(observations: Observation[]): AccumulatedEndpoint[] {
 		const queryParams: Record<string, { "required": boolean; "examples": string[] }> = {};
 
 		for (const name of new Set(group.flatMap((observation) => Object.keys(observation.query ?? {})))) {
-			if (paginated && PAGINATION_PARAMS.has(name.toLowerCase())) {
-				continue; // the paginating tool manages page/limit itself
+			// the paginating tool manages page/limit itself
+			if (!paginated || !PAGINATION_PARAMS.has(name.toLowerCase())) {
+				const present = group.filter((observation) => observation.query !== undefined && name in observation.query);
+
+				queryParams[name] = {
+					"required": present.length === group.length,
+					"examples": [
+						...new Set(present.map((observation) => observation.query[name]))
+					].slice(0, 5)
+				};
 			}
-
-			const present = group.filter((observation) => observation.query !== undefined && name in observation.query);
-
-			queryParams[name] = {
-				"required": present.length === group.length,
-				"examples": [...new Set(present.map((observation) => observation.query[name]))].slice(0, 5)
-			};
 		}
 
 		result.push({
@@ -141,7 +153,9 @@ export function accumulate(observations: Observation[]): AccumulatedEndpoint[] {
 			"requestSchema": mergedJsonSchema(requestBodies),
 			"requestExample": requestBodies[0],
 			"responses": responses,
-			"queryParams": Object.keys(queryParams).length > 0 ? queryParams : undefined,
+			"queryParams": Object.keys(queryParams).length > 0
+				? queryParams
+				: undefined,
 			"paginated": paginated || undefined
 		});
 	}

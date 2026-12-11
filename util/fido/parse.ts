@@ -11,7 +11,7 @@ function parseXml(xmlString) {
 		let object;
 		let current;
 
-		parser.on("error", function(error) {
+		parser.on("error", function(error: Error) {
 			reject(error);
 		});
 
@@ -59,6 +59,7 @@ function parseXml(xmlString) {
 	});
 }
 
+// eslint-disable-next-line complexity, ts/no-explicit-any -- Each branch parses one content type, and the body is whatever the response held, which `unknown` would make every caller cast.
 export async function attemptParse(response: Response): Promise<any> {
 	const arrayBuffer = response.arrayBuffer();
 
@@ -83,38 +84,48 @@ export async function attemptParse(response: Response): Promise<any> {
 
 	if (mimeType?.endsWith("json")) {
 		try {
+			// eslint-disable-next-line require-atomic-updates -- `body` is this call's own, so nothing else writes it across the await.
 			body ??= JSON.parse(new TextDecoder().decode(await arrayBuffer));
 
+			// eslint-disable-next-line ts/require-await -- It stands in for Response's own method, which returns a Promise.
 			response.json = async function() {
 				return body;
 			};
 
+			// eslint-disable-next-line ts/require-await -- It stands in for Response's own method, which returns a Promise.
 			response.text = async function() {
 				return JSON.stringify(body, undefined, 2);
 			};
 		} catch (error) { }
 	} else if (mimeType?.startsWith("text") && !mimeType?.endsWith("xml")) {
+		// eslint-disable-next-line require-atomic-updates -- `body` is this call's own, so nothing else writes it across the await.
 		body ??= new TextDecoder().decode(await arrayBuffer);
 
+		// eslint-disable-next-line ts/require-await -- It stands in for Response's own method, which returns a Promise.
 		response.json = async function() {
 			return JSON.parse(body);
 		};
 
+		// eslint-disable-next-line ts/require-await -- It stands in for Response's own method, which returns a Promise.
 		response.text = async function() {
 			return body;
 		};
 	} else if (SaxesParser !== null && mimeType?.endsWith("xml")) {
 		try {
+			// eslint-disable-next-line require-atomic-updates -- Two parses racing here import the same parser, or both find it missing, so either write is the same.
 			SaxesParser ??= (await import(/*! @external */ "saxes"))["default"]["SaxesParser"];
 
+			// eslint-disable-next-line require-atomic-updates -- `body` is this call's own, so nothing else writes it across the await.
 			body ??= new TextDecoder().decode(await arrayBuffer);
 
 			body = parseXml(body);
 
+			// eslint-disable-next-line ts/require-await -- It returns a Promise like Response's json() and text() beside it.
 			response["xml"] = async function() {
 				return body;
 			};
 		} catch (error) {
+			// eslint-disable-next-line require-atomic-updates -- Two parses racing here import the same parser, or both find it missing, so either write is the same.
 			SaxesParser = null;
 		}
 	}

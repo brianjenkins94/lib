@@ -9,14 +9,31 @@
  */
 
 import type { JWK, JWTPayload } from "jose";
-import { base64url, calculateJwkThumbprint, createLocalJWKSet, decodeProtectedHeader, EmbeddedJWK, importJWK, jwtVerify, SignJWT } from "jose";
 import { isEntry } from "@brianjenkins94/util/env";
+import { base64url, calculateJwkThumbprint, createLocalJWKSet, decodeProtectedHeader, EmbeddedJWK, importJWK, jwtVerify, SignJWT } from "jose";
 
 /** What a proof may be signed with: asymmetric only, since the point is proving a private key. */
-export const ALGORITHMS = ["ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA"];
+export const ALGORITHMS = [
+	"ES256",
+	"ES384",
+	"ES512",
+	"PS256",
+	"PS384",
+	"PS512",
+	"EdDSA"
+];
 
 /** A JWK's private members; a key in a proof's header carrying any of them is refused. */
-const PRIVATE = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
+const PRIVATE = [
+	"d",
+	"p",
+	"q",
+	"dp",
+	"dq",
+	"qi",
+	"oth",
+	"k"
+];
 
 /** Seconds a proof's `iat` may be ahead of or behind the server's clock, beyond its age. */
 const CLOCK_TOLERANCE = 5;
@@ -56,6 +73,7 @@ export async function accessTokenHash(value: string): Promise<string> {
 /** A URL as `htu` compares it: normalized (scheme and host case, default port, encoding), without query or fragment. */
 function target(value: unknown): string | undefined {
 	try {
+		// eslint-disable-next-line ts/no-base-to-string -- htu comes from the proof as any JSON, and whatever it stringifies to must still parse as the request's URL.
 		const url = new URL(String(value));
 
 		url.search = "";
@@ -102,7 +120,7 @@ export async function verifyProof(request: ProofRequest, policy: ProofPolicy): P
 		return invalid("alg is not an asymmetric one allowed");
 	}
 
-	const jwk = header.jwk;
+	const { jwk } = header;
 
 	if (jwk === undefined || typeof jwk !== "object" || jwk.kty === "oct" || PRIVATE.some((member) => member in jwk)) {
 		return invalid("jwk is missing or not a public key");
@@ -121,9 +139,11 @@ export async function verifyProof(request: ProofRequest, policy: ProofPolicy): P
 	} catch (error) {
 		// jose's claim failures here are all iat's: missing or ahead of the clock (claim validation), older than maxAge
 		// (expired).
-		const code = (error as { "code"?: string }).code;
+		const { code } = error as { "code"?: string };
 
-		return invalid(code === "ERR_JWT_CLAIM_VALIDATION_FAILED" || code === "ERR_JWT_EXPIRED" ? "iat is missing, too old, or in the future" : "signature doesn't verify");
+		return invalid(code === "ERR_JWT_CLAIM_VALIDATION_FAILED" || code === "ERR_JWT_EXPIRED"
+			? "iat is missing, too old, or in the future"
+			: "signature doesn't verify");
 	}
 
 	if (payload["htm"] !== request.method) {
@@ -148,11 +168,13 @@ export async function verifyProof(request: ProofRequest, policy: ProofPolicy): P
 		return invalid("key is not the one bound");
 	}
 
-	if (policy.nonce !== undefined && !await policy.nonce(typeof payload["nonce"] === "string" ? payload["nonce"] : undefined)) {
+	if (policy.nonce !== undefined && !await policy.nonce(typeof payload["nonce"] === "string"
+		? payload["nonce"]
+		: undefined)) {
 		return { "ok": false, "error": "use_dpop_nonce", "reason": "nonce is missing or not current" };
 	}
 
-	if (await policy.seen(payload.jti, ((payload.iat as number) + maxAge + CLOCK_TOLERANCE) * 1000)) {
+	if (await policy.seen(payload.jti, ((payload.iat) + maxAge + CLOCK_TOLERANCE) * 1000)) {
 		return invalid("jti was seen before");
 	}
 
@@ -187,7 +209,7 @@ export function nonces(secret: string, { window = 300, now = Date.now }: { "wind
 
 /** A signing key's public half, for a JWKS (`{ keys: [publicKey(key)] }`). */
 export function publicKey(key: JWK): JWK {
-	return Object.fromEntries(Object.entries(key).filter(([member]) => !PRIVATE.includes(member))) as JWK;
+	return Object.fromEntries(Object.entries(key).filter(([member]) => !PRIVATE.includes(member)));
 }
 
 export interface AccessTokenClaims {
@@ -209,7 +231,11 @@ export async function signAccessToken(key: JWK, claims: AccessTokenClaims, { ttl
 
 	const iat = Math.floor(now() / 1000);
 
-	return new SignJWT({ ...claims.extra, "client_id": claims.clientId, "cnf": { "jkt": claims.jkt } })
+	return new SignJWT({
+		...claims.extra,
+		"client_id": claims.clientId,
+		"cnf": { "jkt": claims.jkt }
+	})
 		.setProtectedHeader({ "typ": "at+jwt", "alg": key.alg, "kid": key.kid })
 		.setIssuer(claims.iss)
 		.setAudience(claims.aud)
@@ -225,7 +251,14 @@ export type AccessTokenResult = { "ok": true; "claims": JWTPayload & { "cnf": { 
 /** Check an access token signed by one of `keys` (public JWKs) for `iss` and `aud`, and that it's bound to a key. */
 export async function verifyAccessToken(token: string, keys: JWK[], { iss, aud, now = Date.now }: { "iss": string; "aud": string; "now"?: () => number }): Promise<AccessTokenResult> {
 	try {
-		const { payload } = await jwtVerify(token, createLocalJWKSet({ "keys": keys }), { "typ": "at+jwt", "algorithms": ALGORITHMS, "issuer": iss, "audience": aud, "currentDate": new Date(now()), "requiredClaims": ["exp", "iat", "sub", "jti"] });
+		const { payload } = await jwtVerify(token, createLocalJWKSet({ "keys": keys }), {
+			"typ": "at+jwt",
+			"algorithms": ALGORITHMS,
+			"issuer": iss,
+			"audience": aud,
+			"currentDate": new Date(now()),
+			"requiredClaims": ["exp", "iat", "sub", "jti"]
+		});
 		const cnf = payload["cnf"] as { "jkt"?: unknown } | undefined;
 
 		if (typeof cnf?.jkt !== "string") {
@@ -239,7 +272,7 @@ export async function verifyAccessToken(token: string, keys: JWK[], { iss, aud, 
 }
 
 if (isEntry(import.meta)) {
-	void (async function() {
+	await (async function() {
 		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 		const { exportJWK, generateKeyPair } = await import("jose");
 		const fresh = (): ProofPolicy["seen"] => {
@@ -254,49 +287,127 @@ if (isEntry(import.meta)) {
 		const figure13 = "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Imw4dEZyaHgtMzR0VjNoUklDUkRZOXpDa0RscEJoRjQyVVFVZldWQVdCRnMiLCJ5IjoiOVZFNGpmX09rX282NHpiVFRsY3VOSmFqSG10NnY5VERWclUwQ2R2R1JEQSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJlMWozVl9iS2ljOC1MQUVCIiwiaHRtIjoiR0VUIiwiaHR1IjoiaHR0cHM6Ly9yZXNvdXJjZS5leGFtcGxlLm9yZy9wcm90ZWN0ZWRyZXNvdXJjZSIsImlhdCI6MTU2MjI2MjYxOCwiYXRoIjoiZlVIeU8ycjJaM0RaNTNFc05yV0JiMHhXWG9hTnk1OUlpS0NBcWtzbVFFbyJ9.2oW9RP35yRqzhrtNP86L-Ey71EOptxRimPPToA1plemAgR6pxHF8y6-yqyVnmcw6Fy1dqd-jfxSYoMxhAJpLjA";
 		const rfcJkt = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I";
 
-		assert.deepEqual(await verifyProof({ "method": "POST", "url": "https://server.example.com/token", "proof": figure2, "jkt": rfcJkt }, { "seen": fresh(), "now": () => 1562262616_000 }), { "ok": true, "jkt": rfcJkt, "jti": "-BwC3ESc6acc2lTc" });
-		assert.equal((await verifyProof({ "method": "GET", "url": "https://resource.example.org/protectedresource", "proof": figure13, "accessToken": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU", "jkt": rfcJkt }, { "seen": fresh(), "now": () => 1562262618_000 })).ok, true);
+		assert.deepEqual(await verifyProof({
+			"method": "POST",
+			"url": "https://server.example.com/token",
+			"proof": figure2,
+			"jkt": rfcJkt
+		}, {
+			"seen": fresh(),
+			"now": () => 1562262616_000
+		}), { "ok": true, "jkt": rfcJkt, "jti": "-BwC3ESc6acc2lTc" });
+		assert.equal((await verifyProof({
+			"method": "GET",
+			"url": "https://resource.example.org/protectedresource",
+			"proof": figure13,
+			"accessToken": "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU",
+			"jkt": rfcJkt
+		}, {
+			"seen": fresh(),
+			"now": () => 1562262618_000
+		})).ok, true);
 
 		// Proofs of our own, one property off at a time.
-		const { privateKey, publicKey: proofKey } = await generateKeyPair("ES256", { "extractable": true });
+		const { privateKey, "publicKey": proofKey } = await generateKeyPair("ES256", { "extractable": true });
 		const jwk = await exportJWK(proofKey);
 		const jkt = await thumbprint(jwk);
 		const url = "https://api.example.com/github/api/user";
 		const now = Date.now();
-		const proof = async ({ header = {}, claims = {}, key = privateKey as CryptoKey | Uint8Array }: { "header"?: Record<string, unknown>; "claims"?: Record<string, unknown>; "key"?: CryptoKey | Uint8Array } = {}): Promise<string> => new SignJWT({ "htm": "GET", "htu": url, "jti": crypto.randomUUID(), "iat": Math.floor(now / 1000), ...claims })
-			.setProtectedHeader({ "typ": "dpop+jwt", "alg": "ES256", "jwk": jwk, ...header } as Parameters<SignJWT["setProtectedHeader"]>[0])
+		const proof = async ({ header = {}, claims = {}, key = privateKey }: { "header"?: Record<string, unknown>; "claims"?: Record<string, unknown>; "key"?: CryptoKey | Uint8Array } = {}): Promise<string> => new SignJWT({
+			"htm": "GET",
+			"htu": url,
+			"jti": crypto.randomUUID(),
+			"iat": Math.floor(now / 1000),
+			...claims
+		})
+			.setProtectedHeader({
+				"typ": "dpop+jwt",
+				"alg": "ES256",
+				"jwk": jwk,
+				...header
+			})
 			.sign(key);
-		const check = async (value: string | undefined, request: Partial<ProofRequest> = {}, policy: Partial<ProofPolicy> = {}): Promise<ProofResult> => verifyProof({ "method": "GET", "url": url, "proof": value, ...request }, { "seen": fresh(), ...policy });
+		const check = async (value: string | undefined, request: Partial<ProofRequest> = {}, policy: Partial<ProofPolicy> = {}): Promise<ProofResult> => verifyProof({
+			"method": "GET",
+			"url": url,
+			"proof": value,
+			...request
+		}, {
+			"seen": fresh(),
+			...policy
+		});
 		const reason = async (...args: Parameters<typeof check>): Promise<string | undefined> => {
 			const result = await check(...args);
 
-			return "reason" in result ? result.reason : undefined;
+			return "reason" in result
+				? result.reason
+				: undefined;
 		};
 
 		assert.equal((await check(await proof(), { "url": `${url}?page=2#top`, "jkt": jkt })).ok, true, "a query and a fragment don't count");
 		assert.equal(await reason(undefined), "missing, or more than one");
 		assert.equal(await reason(`${await proof()},${await proof()}`), "missing, or more than one");
 		assert.equal(await reason("not.a.jwt"), "malformed");
-		assert.equal(await reason(await proof({ "header": { "typ": "JWT" } })), "typ is not dpop+jwt");
-		assert.equal(await reason(await proof({ "header": { "jwk": { ...await exportJWK(privateKey) } } })), "jwk is missing or not a public key");
-		assert.equal(await reason(await proof({ "header": { "alg": "HS256", "jwk": { "kty": "oct", "k": "c2VjcmV0" } }, "key": new TextEncoder().encode("secret") })), "alg is not an asymmetric one allowed");
+		assert.equal(await reason(await proof({
+			"header": { "typ": "JWT" }
+		})), "typ is not dpop+jwt");
+		assert.equal(await reason(await proof({
+			"header": {
+				"jwk": {
+					...await exportJWK(privateKey)
+				}
+			}
+		})), "jwk is missing or not a public key");
+		assert.equal(await reason(await proof({
+			"header": {
+				"alg": "HS256",
+				"jwk": { "kty": "oct", "k": "c2VjcmV0" }
+			},
+			"key": new TextEncoder().encode("secret")
+		})), "alg is not an asymmetric one allowed");
 
-		const unsigned = [{ "typ": "dpop+jwt", "alg": "none", "jwk": jwk }, { "htm": "GET", "htu": url, "jti": "x", "iat": Math.floor(now / 1000) }].map((part) => base64url.encode(JSON.stringify(part))).join(".") + ".";
+		const unsigned = [
+			{ "typ": "dpop+jwt", "alg": "none", "jwk": jwk },
+			{
+				"htm": "GET",
+				"htu": url,
+				"jti": "x",
+				"iat": Math.floor(now / 1000)
+			}
+		].map((part) => base64url.encode(JSON.stringify(part))).join(".") + ".";
 
 		assert.equal(await reason(unsigned), "alg is not an asymmetric one allowed");
 
 		const other = await exportJWK((await generateKeyPair("ES256", { "extractable": true })).publicKey);
 
-		assert.equal(await reason(await proof({ "header": { "jwk": other } })), "signature doesn't verify", "signed by a key other than the one it carries");
-		assert.equal(await reason(await proof({ "claims": { "iat": Math.floor(now / 1000) - 120 } })), "iat is missing, too old, or in the future", "too old");
-		assert.equal(await reason(await proof({ "claims": { "iat": Math.floor(now / 1000) + 120 } })), "iat is missing, too old, or in the future");
-		assert.equal(await reason(await proof({ "claims": { "htm": "POST" } })), "htm is not the request's method");
-		assert.equal(await reason(await proof({ "claims": { "htu": "https://api.example.com/github/api/repos" } })), "htu is not the request's URL");
-		assert.equal(await reason(await proof({ "claims": { "htu": "https://evil.example.com/github/api/user" } })), "htu is not the request's URL");
-		assert.equal(await reason(await proof({ "claims": { "jti": undefined } })), "jti is missing");
+		assert.equal(await reason(await proof({
+			"header": { "jwk": other }
+		})), "signature doesn't verify", "signed by a key other than the one it carries");
+		assert.equal(await reason(await proof({
+			"claims": { "iat": Math.floor(now / 1000) - 120 }
+		})), "iat is missing, too old, or in the future", "too old");
+		assert.equal(await reason(await proof({
+			"claims": { "iat": Math.floor(now / 1000) + 120 }
+		})), "iat is missing, too old, or in the future");
+		assert.equal(await reason(await proof({
+			"claims": { "htm": "POST" }
+		})), "htm is not the request's method");
+		assert.equal(await reason(await proof({
+			"claims": { "htu": "https://api.example.com/github/api/repos" }
+		})), "htu is not the request's URL");
+		assert.equal(await reason(await proof({
+			"claims": { "htu": "https://evil.example.com/github/api/user" }
+		})), "htu is not the request's URL");
+		assert.equal(await reason(await proof({
+			"claims": { "jti": undefined }
+		})), "jti is missing");
 		assert.equal(await reason(await proof(), { "accessToken": "token" }), "ath is not the access token's hash", "no ath at all");
-		assert.equal(await reason(await proof({ "claims": { "ath": await accessTokenHash("another token") } }), { "accessToken": "token" }), "ath is not the access token's hash");
-		assert.equal((await check(await proof({ "claims": { "ath": await accessTokenHash("token") } }), { "accessToken": "token" })).ok, true);
+		assert.equal(await reason(await proof({
+			"claims": { "ath": await accessTokenHash("another token") }
+		}), { "accessToken": "token" }), "ath is not the access token's hash");
+		assert.equal((await check(await proof({
+			"claims": { "ath": await accessTokenHash("token") }
+		}), { "accessToken": "token" })).ok, true);
 		assert.equal(await reason(await proof(), { "jkt": await thumbprint(other) }), "key is not the one bound");
 
 		// Replay: the same proof twice against one store.
@@ -308,41 +419,87 @@ if (isEntry(import.meta)) {
 
 		// Nonces: required → use_dpop_nonce without one or with a stale one; this window's and the last are good.
 		let clock = now;
-		const server = nonces("a secret for the test", { "window": 300, "now": () => clock });
+		const server = nonces("a secret for the test", {
+			"window": 300,
+			"now": () => clock
+		});
 		const current = await server.issue();
 
 		assert.deepEqual(await check(await proof(), {}, { "nonce": server.check }), { "ok": false, "error": "use_dpop_nonce", "reason": "nonce is missing or not current" });
-		assert.equal((await check(await proof({ "claims": { "nonce": current } }), {}, { "nonce": server.check })).ok, true);
+		assert.equal((await check(await proof({
+			"claims": { "nonce": current }
+		}), {}, { "nonce": server.check })).ok, true);
 		clock += 300_000;
 		assert.equal(await server.check(current), true, "the next window still takes it");
 		clock += 300_000;
 		assert.equal(await server.check(current), false, "two windows on, it's stale");
 		assert.equal(await server.check(`${current.split(".")[0]}.${"A".repeat(43)}`), false, "a forged MAC");
-		assert.equal(await nonces("another secret", { "now": () => clock }).check(await server.issue()), false, "another server's");
+		assert.equal(await nonces("another secret", {
+			"now": () => clock
+		}).check(await server.issue()), false, "another server's");
 		// A rejected proof records nothing: the same jti passes once the nonce is right.
-		const later = await proof({ "claims": { "jti": "retried" } });
+		const later = await proof({
+			"claims": { "jti": "retried" }
+		});
 		const store = fresh();
 
 		assert.equal((await check(later, {}, { "nonce": server.check, "seen": store })).ok, false);
-		assert.equal((await check(await proof({ "claims": { "jti": "retried", "nonce": await server.issue() } }), {}, { "nonce": server.check, "seen": store })).ok, true);
+		assert.equal((await check(await proof({
+			"claims": { "jti": "retried", "nonce": await server.issue() }
+		}), {}, { "nonce": server.check, "seen": store })).ok, true);
 
 		// Access tokens: bound, typed, issuer and audience, expiry, and only our keys.
-		const signing = { ...await exportJWK((await generateKeyPair("ES256", { "extractable": true })).privateKey), "alg": "ES256", "kid": "k1" };
-		const claims = { "iss": "https://api.example.com", "aud": "https://api.example.com", "sub": "user-1", "jkt": jkt, "clientId": "editor", "extra": { "grant": "g-1" } };
+		const signing = {
+			...await exportJWK((await generateKeyPair("ES256", { "extractable": true })).privateKey),
+			"alg": "ES256",
+			"kid": "k1"
+		};
+		const claims = {
+			"iss": "https://api.example.com",
+			"aud": "https://api.example.com",
+			"sub": "user-1",
+			"jkt": jkt,
+			"clientId": "editor",
+			"extra": { "grant": "g-1" }
+		};
 		const token = await signAccessToken(signing, claims);
 		const options = { "iss": claims.iss, "aud": claims.aud };
-		const verified = await verifyAccessToken(token, [publicKey(signing)], options);
+		const verified = await verifyAccessToken(token, [
+			publicKey(signing)
+		], options);
 
 		assert.equal(verified.ok && verified.claims.cnf.jkt, jkt);
 		assert.equal(verified.ok && verified.claims["grant"], "g-1");
 		assert.equal(publicKey(signing)["d"], undefined);
-		assert.equal((await verifyAccessToken(token, [publicKey(signing)], { ...options, "aud": "elsewhere" })).ok, false);
-		assert.equal((await verifyAccessToken(token, [publicKey(signing)], { ...options, "now": () => Date.now() + 600_000 })).ok, false, "expired");
-		assert.equal((await verifyAccessToken(token, [{ ...publicKey({ ...await exportJWK((await generateKeyPair("ES256", { "extractable": true })).privateKey), "alg": "ES256" }), "kid": "k1" }], options)).ok, false, "another key with its kid");
-		assert.equal((await verifyAccessToken(await proof(), [publicKey(signing)], options)).ok, false, "a DPoP proof isn't an access token");
-		const untyped = await new SignJWT({ "client_id": "editor", "cnf": { "jkt": jkt } }).setProtectedHeader({ "typ": "JWT", "alg": "ES256", "kid": "k1" }).setIssuer(claims.iss).setAudience(claims.aud).setSubject("user-1").setIssuedAt().setExpirationTime("5m").setJti("j").sign(await importJWK(signing, "ES256"));
+		assert.equal((await verifyAccessToken(token, [
+			publicKey(signing)
+		], { ...options, "aud": "elsewhere" })).ok, false);
+		assert.equal((await verifyAccessToken(token, [
+			publicKey(signing)
+		], {
+			...options,
+			"now": () => Date.now() + 600_000
+		})).ok, false, "expired");
+		assert.equal((await verifyAccessToken(token, [
+			{
+				...publicKey({
+					...await exportJWK((await generateKeyPair("ES256", { "extractable": true })).privateKey),
+					"alg": "ES256"
+				}),
+				"kid": "k1"
+			}
+		], options)).ok, false, "another key with its kid");
+		assert.equal((await verifyAccessToken(await proof(), [
+			publicKey(signing)
+		], options)).ok, false, "a DPoP proof isn't an access token");
+		const untyped = await new SignJWT({
+			"client_id": "editor",
+			"cnf": { "jkt": jkt }
+		}).setProtectedHeader({ "typ": "JWT", "alg": "ES256", "kid": "k1" }).setIssuer(claims.iss).setAudience(claims.aud).setSubject("user-1").setIssuedAt().setExpirationTime("5m").setJti("j").sign(await importJWK(signing, "ES256"));
 
-		assert.equal((await verifyAccessToken(untyped, [publicKey(signing)], options)).ok, false, "our key, but not typed at+jwt");
+		assert.equal((await verifyAccessToken(untyped, [
+			publicKey(signing)
+		], options)).ok, false, "our key, but not typed at+jwt");
 		await assert.rejects(signAccessToken({ ...signing, "alg": "HS256" }, claims), TypeError);
 	})();
 }

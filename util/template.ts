@@ -7,13 +7,13 @@
 function parse(template) {
 	const buffer = [];
 
-	const openTagRegex = /(.*?)<%\s*(=|-|#)?\s*/gsu;
-	const closeTagRegex = /'|"|`|\/\*|(\s*%>)/gu;
+	const openTagRegex = /(.*?)<%\s*([=\-#])?\s*/gsu;
+	const closeTagRegex = /['"`]|\/\*|(\s*%>)/gu;
 
 	let index = 0;
-	let match;
+	let match = openTagRegex.exec(template);
 
-	while (match = openTagRegex.exec(template)) {
+	while (match !== null) {
 		index = match[0].length + match.index;
 		const prefix = match[2] ?? "";
 
@@ -21,9 +21,9 @@ function parse(template) {
 
 		closeTagRegex.lastIndex = index;
 
-		let closeTag;
+		let closeTag = closeTagRegex.exec(template);
 
-		while (closeTag = closeTagRegex.exec(template)) {
+		while (closeTag !== null) {
 			if (closeTag[1] !== undefined) {
 				const value = template.substring(index, closeTag.index);
 
@@ -42,7 +42,11 @@ function parse(template) {
 
 				break;
 			}
+
+			closeTag = closeTagRegex.exec(template);
 		}
+
+		match = openTagRegex.exec(template);
 	}
 
 	if (index < template.length) {
@@ -93,7 +97,9 @@ export function render(template, data = {}) {
 	// It reports `buffer`/`escape` as absent so `with` can't shadow those internals.
 	const scope = new Proxy(data, {
 		"has": (target, key) => key !== "buffer" && key !== "escape",
-		"get": (target, key) => (key in target ? target[key] : undefined)
+		"get": (target, key) => (key in target
+			? target[key]
+			: undefined)
 	});
 
 	// eslint-disable-next-line no-new-func, ts/no-implied-eval

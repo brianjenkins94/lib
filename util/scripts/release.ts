@@ -32,13 +32,21 @@ const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/u;
 export function parse(version: string): [number, number, number] | null {
 	const match = SEMVER.exec(version);
 
-	return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])];
+	return match === null
+		? null
+		: [
+				Number(match[1]),
+				Number(match[2]),
+				Number(match[3])
+			];
 }
 
-/** Compare two `[major, minor, patch]` tuples: negative if a < b, positive if a > b, 0 if equal. */
-export function compare(a: [number, number, number], b: [number, number, number]): number {
+/** Compare two `[major, minor, patch]` tuples: negative if left < right, positive if left > right, 0 if equal. */
+export function compare(left: [number, number, number], right: [number, number, number]): number {
 	for (let index = 0; index < 3; index += 1) {
-		if (a[index] !== b[index]) { return a[index] - b[index]; }
+		if (left[index] !== right[index]) {
+			return left[index] - right[index];
+		}
 	}
 
 	return 0;
@@ -69,22 +77,38 @@ export function decideVersion(pkgVersion: string, releases: Release[], prefix = 
 export async function gh(args: string[]): Promise<string> {
 	const result = await exec("gh", args);
 
-	if (!result.ok) { throw new Error(`gh ${args.join(" ")} failed: ${result.stderr}`); }
+	if (!result.ok) {
+		throw new Error(`gh ${args.join(" ")} failed: ${result.stderr}`);
+	}
 
 	return result.stdout;
 }
 
 /** All releases (draft + published), newest API order, as `{ tagName, isDraft }`. */
 export async function listReleases(limit = 200): Promise<Release[]> {
-	return JSON.parse(await gh(["release", "list", "--limit", String(limit), "--json", "tagName,isDraft"])) as Release[];
+	return JSON.parse(await gh([
+		"release",
+		"list",
+		"--limit",
+		String(limit),
+		"--json",
+		"tagName,isDraft"
+	])) as Release[];
 }
 
 /** The tag GitHub marks `isLatest` (newest published, non-draft, non-prerelease), or "" when there is none yet. */
 export async function latestRelease(): Promise<string> {
-	return (await gh(["release", "list", "--json", "tagName,isLatest", "--jq", "[.[] | select(.isLatest)][0].tagName // empty"])).trim();
+	return (await gh([
+		"release",
+		"list",
+		"--json",
+		"tagName,isLatest",
+		"--jq",
+		"[.[] | select(.isLatest)][0].tagName // empty"
+	])).trim();
 }
 
-const sameFile = (a: string, b: string): Promise<boolean> => fire("cmp", ["-s", a, b]);
+const sameFile = (left: string, right: string): Promise<boolean> => fire("cmp", ["-s", left, right]);
 
 export interface DatedAsset {
 	/** Built artifact to upload. */
@@ -105,25 +129,55 @@ export async function syncDatedAsset(options: DatedAsset & { "tag": string; "mod
 	const { built, base, ext, tag, mode } = options;
 	const date = options.date ?? new Date().toISOString().slice(0, 10);
 	const tmp = options.tmp ?? path.join(process.cwd(), ".release-tmp");
+
 	await fs.mkdir(tmp, { "recursive": true });
 
-	const { assets } = JSON.parse(await gh(["release", "view", tag, "--json", "assets"])) as { "assets": Asset[] };
+	const { assets } = JSON.parse(await gh([
+		"release",
+		"view",
+		tag,
+		"--json",
+		"assets"
+	])) as { "assets": Asset[] };
 	const canonical = `${base}.${ext}`;
 	const datedPattern = new RegExp(`^${base}\\.[0-9-]+\\.${ext}$`, "u");
 	const existingCanonical = assets.find((asset) => asset.name === canonical)?.name;
 	const existingDated = assets.find((asset) => datedPattern.test(asset.name))?.name;
 
 	async function upload(name: string): Promise<void> {
-		await gh(["release", "upload", tag, path.join(tmp, name), "--clobber"]);
+		await gh([
+			"release",
+			"upload",
+			tag,
+			path.join(tmp, name),
+			"--clobber"
+		]);
 		console.log(`  ${base}: uploaded ${name}`);
 	}
 
 	if (mode === "draft") {
 		// Drop any stale dated asset (e.g. from a prior always-dated build) and keep the canonical name.
-		if (existingDated !== undefined) { await gh(["release", "delete-asset", tag, existingDated, "--yes"]); }
+		if (existingDated !== undefined) {
+			await gh([
+				"release",
+				"delete-asset",
+				tag,
+				existingDated,
+				"--yes"
+			]);
+		}
 
 		if (existingCanonical !== undefined) {
-			await gh(["release", "download", tag, "--pattern", canonical, "--dir", tmp, "--clobber"]);
+			await gh([
+				"release",
+				"download",
+				tag,
+				"--pattern",
+				canonical,
+				"--dir",
+				tmp,
+				"--clobber"
+			]);
 
 			if (await sameFile(built, path.join(tmp, canonical))) {
 				console.log(`  ${base}: unchanged — keeping ${canonical}`);
@@ -131,7 +185,13 @@ export async function syncDatedAsset(options: DatedAsset & { "tag": string; "mod
 				return;
 			}
 
-			await gh(["release", "delete-asset", tag, canonical, "--yes"]);
+			await gh([
+				"release",
+				"delete-asset",
+				tag,
+				canonical,
+				"--yes"
+			]);
 		}
 
 		await fs.copyFile(built, path.join(tmp, canonical));
@@ -142,10 +202,27 @@ export async function syncDatedAsset(options: DatedAsset & { "tag": string; "mod
 
 	// promote: dated name. Drop any leftover canonical asset from the draft phase; keep an unchanged
 	// existing dated asset (don't re-date on a re-run); otherwise stamp today.
-	if (existingCanonical !== undefined) { await gh(["release", "delete-asset", tag, existingCanonical, "--yes"]); }
+	if (existingCanonical !== undefined) {
+		await gh([
+			"release",
+			"delete-asset",
+			tag,
+			existingCanonical,
+			"--yes"
+		]);
+	}
 
 	if (existingDated !== undefined) {
-		await gh(["release", "download", tag, "--pattern", existingDated, "--dir", tmp, "--clobber"]);
+		await gh([
+			"release",
+			"download",
+			tag,
+			"--pattern",
+			existingDated,
+			"--dir",
+			tmp,
+			"--clobber"
+		]);
 
 		if (await sameFile(built, path.join(tmp, existingDated))) {
 			console.log(`  ${base}: unchanged — keeping ${existingDated}`);
@@ -153,7 +230,13 @@ export async function syncDatedAsset(options: DatedAsset & { "tag": string; "mod
 			return;
 		}
 
-		await gh(["release", "delete-asset", tag, existingDated, "--yes"]);
+		await gh([
+			"release",
+			"delete-asset",
+			tag,
+			existingDated,
+			"--yes"
+		]);
 	}
 
 	await fs.copyFile(built, path.join(tmp, `${base}.${date}.${ext}`));
@@ -195,7 +278,9 @@ export function latestPublished(decision: Decision): string | undefined {
 
 /** The tag prefix of `workspace`'s release series: `v` for the repo root, `<workspace>@` for any other. */
 export function tagPrefix(workspace: string): string {
-	return workspace === "." ? "v" : `${workspace}@`;
+	return workspace === "."
+		? "v"
+		: `${workspace}@`;
 }
 
 /** Decide this run's release for one package: {@link decideVersion} over its own series. */
@@ -207,7 +292,13 @@ export async function decide(options: ReleaseOptions = {}): Promise<Decision> {
 	const releases = await listReleases(1000);
 	const { version, mode } = decideVersion(pkgVersion, releases, prefix);
 
-	return { "tag": prefix + version, "version": version, "mode": mode, "prefix": prefix, "releases": releases };
+	return {
+		"tag": prefix + version,
+		"version": version,
+		"mode": mode,
+		"prefix": prefix,
+		"releases": releases
+	};
 }
 
 /**
@@ -218,22 +309,39 @@ export async function decide(options: ReleaseOptions = {}): Promise<Decision> {
 export async function syncRelease(decision: Decision, assets: DatedAsset[] = []): Promise<void> {
 	const { tag, mode, prefix, releases } = decision;
 	const current = parse(decision.version) ?? [0, 0, 0];
+
 	console.log(`release ${tag} (${mode})`);
 
 	if (!releases.some((release) => release.tagName === tag)) {
-		await gh(["release", "create", tag, "--draft", "--title", tag, "--notes", `Release ${tag}`]);
+		await gh([
+			"release",
+			"create",
+			tag,
+			"--draft",
+			"--title",
+			tag,
+			"--notes",
+			`Release ${tag}`
+		]);
 	}
 
 	// A stale draft is one of THIS series (so not e.g. a `vscode@…` tag under the root's `v` prefix) below the
 	// current one.
 	const isStale = (release: Release): boolean => {
-		const version = release.isDraft && release.tagName.startsWith(prefix) ? parse(release.tagName.slice(prefix.length)) : null;
+		const version = release.isDraft && release.tagName.startsWith(prefix)
+			? parse(release.tagName.slice(prefix.length))
+			: null;
 
 		return version !== null && compare(version, current) < 0;
 	};
 
 	for (const stale of releases.filter(isStale)) {
-		await gh(["release", "delete", stale.tagName, "--yes"]);
+		await gh([
+			"release",
+			"delete",
+			stale.tagName,
+			"--yes"
+		]);
 		console.log(`  deleted stale draft ${stale.tagName}`);
 	}
 
@@ -243,7 +351,13 @@ export async function syncRelease(decision: Decision, assets: DatedAsset[] = [])
 
 		try {
 			for (const asset of assets) {
-				await syncDatedAsset({ ...asset, "tag": tag, "mode": mode, "date": date, "tmp": tmp });
+				await syncDatedAsset({
+					...asset,
+					"tag": tag,
+					"mode": mode,
+					"date": date,
+					"tmp": tmp
+				});
 			}
 		} finally {
 			await fs.rm(tmp, { "recursive": true, "force": true });
@@ -254,9 +368,20 @@ export async function syncRelease(decision: Decision, assets: DatedAsset[] = [])
 		// The tag goes on the commit these assets were built from — the checkout — not wherever main has moved since
 		// (a draft's target is the branch, which GitHub resolves only when it publishes).
 		const head = await exec("git", ["rev-parse", "HEAD"]).catch(() => ({ "ok": false, "stdout": "" }));
-		const target = head.ok ? ["--target", head.stdout.trim()] : [];
+		const target = head.ok
+			? [
+					"--target",
+					head.stdout.trim()
+				]
+			: [];
 
-		await gh(["release", "edit", tag, ...target, "--draft=false"]);
+		await gh([
+			"release",
+			"edit",
+			tag,
+			...target,
+			"--draft=false"
+		]);
 		console.log(`  published ${tag}`);
 	}
 }
@@ -269,9 +394,16 @@ if (isEntry(import.meta) && process.argv.includes("--latest")) {
 	console.log(await latestRelease());
 } else if (isEntry(import.meta)) {
 	const configPath = ["release.config.ts", "release.config.js"].map((name) => path.resolve(process.cwd(), name)).find((file) => fs.existsSync(file));
-	const loaded = configPath === undefined ? {} : (await import(url.pathToFileURL(configPath).toString())).default as ReleaseOptions | (() => ReleaseOptions | Promise<ReleaseOptions>);
-	const config = typeof loaded === "function" ? await loaded() : loaded;
+	const loaded = configPath === undefined
+		? {}
+		: (await import(url.pathToFileURL(configPath).toString())).default as ReleaseOptions | (() => ReleaseOptions | Promise<ReleaseOptions>);
+	const config = typeof loaded === "function"
+		? await loaded()
+		: loaded;
 	const root = config.root ?? process.cwd();
 
-	await syncRelease(await decide(config), (config.assets ?? []).map((asset) => ({ ...asset, "built": path.join(root, asset.built) })));
+	await syncRelease(await decide(config), (config.assets ?? []).map((asset) => ({
+		...asset,
+		"built": path.join(root, asset.built)
+	})));
 }

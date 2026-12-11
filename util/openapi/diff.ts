@@ -4,6 +4,7 @@
  * the spec left optional, structural mismatches. Pure — no I/O. The accessors live in [[./introspect]].
  * A consumer wraps this as "drift" (observed API traffic vs an accepted spec).
  */
+import type { JsonSchema } from "./introspect.js";
 import { describeSchema, getItems, getProperties, getRequired, isNullable, isOpenSchema, primaryType } from "./introspect.js";
 
 export interface Issue {
@@ -17,7 +18,8 @@ export interface Issue {
 const MAX_DEPTH = 8;
 
 /** Compare an OBSERVED (ground-truth) schema against a SPEC schema, pushing Issues onto `issues`. */
-export function compare(observed: any, spec: any, path: string, issues: Issue[], depth = 0): void {
+// eslint-disable-next-line complexity -- Each drift check runs in turn and may return early, which reads clearest as one function.
+export function compare(observed: JsonSchema | boolean, spec: JsonSchema, path: string, issues: Issue[], depth = 0): void {
 	if (depth > MAX_DEPTH || !observed || observed === true || isOpenSchema(spec)) {
 		return;
 	}
@@ -26,7 +28,13 @@ export function compare(observed: any, spec: any, path: string, issues: Issue[],
 	const specType = primaryType(spec);
 
 	if (isNullable(observed) && !isNullable(spec)) {
-		issues.push({ "fieldPath": path, "issueType": "WRONG_NULLABILITY", "specValue": "not nullable", "observedValue": "nullable", "suggestedFix": "Add `nullable: true`" });
+		issues.push({
+			"fieldPath": path,
+			"issueType": "WRONG_NULLABILITY",
+			"specValue": "not nullable",
+			"observedValue": "nullable",
+			"suggestedFix": "Add `nullable: true`"
+		});
 	}
 
 	if (observedType === "unknown") {
@@ -39,7 +47,15 @@ export function compare(observed: any, spec: any, path: string, issues: Issue[],
 			|| (observedType === "integer" && specType === "number");
 
 		if (!compatible) {
-			issues.push({ "fieldPath": path, "issueType": "WRONG_TYPE", "specValue": specType, "observedValue": observedType, "suggestedFix": `Change type to \`${observedType}\`${isNullable(observed) ? ", nullable: true" : ""}` });
+			issues.push({
+				"fieldPath": path,
+				"issueType": "WRONG_TYPE",
+				"specValue": specType,
+				"observedValue": observedType,
+				"suggestedFix": `Change type to \`${observedType}\`${isNullable(observed)
+					? ", nullable: true"
+					: ""}`
+			});
 
 			return;
 		}
@@ -50,7 +66,13 @@ export function compare(observed: any, spec: any, path: string, issues: Issue[],
 		const specItems = getItems(spec);
 
 		if (specType !== "array") {
-			issues.push({ "fieldPath": path, "issueType": "STRUCTURAL", "specValue": describeSchema(spec), "observedValue": describeSchema(observed), "suggestedFix": "Change to array type" });
+			issues.push({
+				"fieldPath": path,
+				"issueType": "STRUCTURAL",
+				"specValue": describeSchema(spec),
+				"observedValue": describeSchema(observed),
+				"suggestedFix": "Change to array type"
+			});
 
 			return;
 		}
@@ -64,7 +86,7 @@ export function compare(observed: any, spec: any, path: string, issues: Issue[],
 
 	if (observedType === "object") {
 		const observedProps = getProperties(observed);
-		const specProps = getProperties(spec) as Record<string, any>;
+		const specProps = getProperties(spec);
 		const observedRequired = getRequired(observed);
 		const specRequired = getRequired(spec);
 
@@ -73,10 +95,22 @@ export function compare(observed: any, spec: any, path: string, issues: Issue[],
 				const specProperty = specProps[key];
 
 				if (specProperty === undefined) {
-					issues.push({ "fieldPath": `${path}.${key}`, "issueType": "MISSING_FIELD", "specValue": "(absent)", "observedValue": describeSchema(observedProperty), "suggestedFix": `Add property \`${key}: ${describeSchema(observedProperty)}\`` });
+					issues.push({
+						"fieldPath": `${path}.${key}`,
+						"issueType": "MISSING_FIELD",
+						"specValue": "(absent)",
+						"observedValue": describeSchema(observedProperty),
+						"suggestedFix": `Add property \`${key}: ${describeSchema(observedProperty)}\``
+					});
 				} else {
 					if (observedRequired.has(key) && !specRequired.has(key)) {
-						issues.push({ "fieldPath": `${path}.${key}`, "issueType": "MISSING_REQUIRED", "specValue": "optional", "observedValue": "required", "suggestedFix": `Add \`${key}\` to \`required\`` });
+						issues.push({
+							"fieldPath": `${path}.${key}`,
+							"issueType": "MISSING_REQUIRED",
+							"specValue": "optional",
+							"observedValue": "required",
+							"suggestedFix": `Add \`${key}\` to \`required\``
+						});
 					}
 
 					compare(observedProperty, specProperty, `${path}.${key}`, issues, depth + 1);

@@ -13,7 +13,9 @@ export function cancel(message = "Operation cancelled.", code = 0) {
 }
 
 export async function confirm(options = {}) {
-	let defaultValue = options["defaultValue"] === true ? "[Y/n]" : "[y/N]";
+	let defaultValue = options["defaultValue"] === true
+		? "[Y/n]"
+		: "[y/N]";
 
 	if (options["defaultValue"] === true) {
 		options["defaultValue"] = "y";
@@ -31,7 +33,7 @@ export async function confirm(options = {}) {
 				return "Response required.";
 			}
 
-			if (!/^(y(es)?|n(o)?)?$/ui.test(value)) {
+			if (!/^(?:y(?:es)?|no?)?$/ui.test(value)) {
 				return "Value must be either [Y]es or [N]o.";
 			}
 		}
@@ -41,7 +43,6 @@ export async function confirm(options = {}) {
 		return result;
 	}
 
-	// @ts-expect-error
 	return /^y/ui.test(result);
 }
 

@@ -6,7 +6,9 @@ function flatten(object, parentKey?) {
 			key = "[" + key + "]";
 		}
 
-		key = parentKey !== undefined ? `${parentKey}.${key}` : key;
+		key = parentKey !== undefined
+			? `${parentKey}.${key}`
+			: key;
 
 		if (Array.isArray(value) && value.every((value) => typeof value !== "object")) {
 			value = value.join(", ");
@@ -26,7 +28,9 @@ function flatten(object, parentKey?) {
 
 function getKeysOfLargestObject(array) {
 	return Object.keys(array.reduce(function(object, current) {
-		return Object.keys(current).length > Object.keys(object).length ? current : object;
+		return Object.keys(current).length > Object.keys(object).length
+			? current
+			: object;
 	}, {}));
 }
 
@@ -41,7 +45,9 @@ function stringify(headersOrData: string[] | object[], data?: string[][] | objec
 	const rows = hasExplicitHeaders ? data : headersOrData as object[];
 
 	const isArrayRows = rows.length > 0 && Array.isArray(rows[0]);
-	const flatRows = isArrayRows ? rows : (rows).map((row) => flatten(row));
+	const flatRows = isArrayRows
+		? rows
+		: (rows).map((row) => flatten(row));
 	const fields = headers ?? getKeysOfLargestObject(flatRows as object[]);
 
 	return Papa.unparse({
@@ -53,7 +59,7 @@ function stringify(headersOrData: string[] | object[], data?: string[][] | objec
 	});
 }
 
-function parse(data: any[][] | string): object[] {
+function parse(data: unknown[][] | string): object[] {
 	if (Array.isArray(data)) {
 		// Serialize the full 2D array (header row + data rows) so Papa can correctly
 		// identify the header row. Going through stringify(headers, rows) omits the
@@ -65,19 +71,24 @@ function parse(data: any[][] | string): object[] {
 	return Papa.parse(data, { "header": true, "dynamicTyping": true }).data as object[];
 }
 
+// eslint-disable-next-line ts/no-explicit-any -- Callers read the cells as they please, so `unknown` would break them.
 function toArray(data: object[]): any[][];
+// eslint-disable-next-line ts/no-explicit-any -- Callers read the cells as they please, so `unknown` would break them.
 function toArray(headers: string[], data: object[]): any[][];
-function toArray(headersOrData: string[] | object[], data?: object[]): any[][] {
+function toArray(headersOrData: string[] | object[], data?: object[]): unknown[][] {
 	const hasExplicitHeaders =
 		Array.isArray(headersOrData) && headersOrData.length > 0 && typeof headersOrData[0] === "string";
 
 	const headers = hasExplicitHeaders
 		? headersOrData as string[]
-		: getKeysOfLargestObject((headersOrData as object[]).map((r) => flatten(r)));
+		: getKeysOfLargestObject((headersOrData as object[]).map((record) => flatten(record)));
 	const rows = hasExplicitHeaders ? data : headersOrData as object[];
-	const flatRows = rows.map((r) => flatten(r) as Record<string, unknown>);
+	const flatRows = rows.map((record) => flatten(record) as Record<string, unknown>);
 
-	return [headers, ...flatRows.map((row) => headers.map((h) => row[h] ?? ""))];
+	return [
+		headers,
+		...flatRows.map((row) => headers.map((header) => row[header] ?? ""))
+	];
 }
 
 export const CSV = {

@@ -15,7 +15,7 @@ const items = files.length > 0
 	? files
 	: (await Array.fromAsync(fs.glob(path.join(__root, "util", "**", "*.ts"), {
 			"exclude": function(fileName) {
-				return /(^|[\\/])(node_modules|scripts)([\\/]|$)/u.test(fileName);
+				return /(?:^|[\\/])(?:node_modules|scripts)(?:[\\/]|$)/u.test(fileName);
 			}
 		}))).filter((file) => !fs.readFileSync(file).includes("isEntry(import.meta)"));
 
@@ -72,7 +72,7 @@ for (const item of items) {
 			const manifest = JSON.parse(await fs.readFile(manifestPath));
 			const peers = { ...manifest["peerDependencies"], [packageName]: "*" };
 
-			manifest["peerDependencies"] = Object.fromEntries(Object.entries(peers).sort(([a], [b]) => a.localeCompare(b)));
+			manifest["peerDependencies"] = Object.fromEntries(Object.entries(peers).sort(([left], [right]) => left.localeCompare(right)));
 			await fs.writeFile(manifestPath, JSON.stringify(manifest, undefined, 2) + "\n");
 
 			// Then install with pnpm, like the install that built util/node_modules (root postinstall: `pnpm

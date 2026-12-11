@@ -23,7 +23,14 @@
 type Attrs = Record<string, unknown>;
 
 /** syslog-ish numeric severities, matching Roarr's `context.logLevel`. */
-const LEVELS = { "trace": 10, "debug": 20, "info": 30, "warn": 40, "error": 50, "fatal": 60 } as const;
+const LEVELS = {
+	"trace": 10,
+	"debug": 20,
+	"info": 30,
+	"warn": 40,
+	"error": 50,
+	"fatal": 60
+} as const;
 
 type Level = keyof typeof LEVELS;
 
@@ -64,7 +71,9 @@ const isNode = !isWorkers && typeof process !== "undefined" && Boolean(process.v
 function setting(name: string): string | undefined {
 	const value = (isNode ? process.env[name] : undefined) ?? (globalThis as Record<string, unknown>)[name];
 
-	return typeof value === "string" ? value : undefined;
+	return typeof value === "string"
+		? value
+		: undefined;
 }
 
 function resolveFormat(): Format {
@@ -99,7 +108,9 @@ function randomHex(bytes: number): string {
 // ── Dispatch ──────────────────────────────────────────────────────────────────────────────────--
 
 /** Active sinks. Default: human tree or Roarr JSON per the resolved `format`. Mutate to add/replace. */
-export const sinks: Sink[] = [selectSink(resolveFormat())];
+export const sinks: Sink[] = [
+	selectSink(resolveFormat())
+];
 
 function selectSink(format: Format): Sink {
 	if (format === "json") {
@@ -168,7 +179,13 @@ function attributes(values: Attrs): Record<string, TracerValue | undefined> {
 	const out: Record<string, TracerValue | undefined> = {};
 
 	for (const [key, value] of Object.entries(values)) {
-		out[key] = value === undefined || value === null ? undefined : typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : JSON.stringify(value);
+		if (value === undefined || value === null) {
+			out[key] = undefined;
+		} else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+			out[key] = value;
+		} else {
+			out[key] = JSON.stringify(value);
+		}
 	}
 
 	return out;
@@ -182,44 +199,12 @@ function failure(error: unknown): Attrs {
 /** A span whose `run` threw ends saying so — and first says it at error level inside the span, so whatever counts a
  *  span's errors (by its records' levels: a monitor, a collector) counts this one; its end alone is info. */
 function fail(span: Span, error: unknown): void {
-	span.error("threw", { ...failure(error), "message": String((error as Error | undefined)?.message ?? error).slice(0, 200) });
+	span.error("threw", {
+		...failure(error),
+		// eslint-disable-next-line ts/no-base-to-string -- A thrown non-Error is stringified as it is, so its record stays a short string.
+		"message": String((error as Error | undefined)?.message ?? error).slice(0, 200)
+	});
 	span.end(failure(error));
-}
-
-/** Open a span: as a handle, or — given `run` — for exactly as long as `run`, active in the runtime's tracer. */
-function open<T>(name: string, attrs: Attrs, parent: SpanRef | undefined, context: Attrs, run?: (span: Span) => T): Span | T {
-	if (run === undefined) {
-		return new Span(name, attrs, parent, context, tracer?.startSpan(name));
-	}
-
-	const scoped = (runtime?: TracerSpan): T => {
-		const span = new Span(name, attrs, parent, context, runtime);
-		let result: T;
-
-		try {
-			result = run(span);
-		} catch (error) {
-			fail(span, error);
-			throw error;
-		}
-
-		if (result instanceof Promise) {
-			return result.then((value) => {
-				span.end();
-
-				return value;
-			}, (error: unknown) => {
-				fail(span, error);
-				throw error;
-			}) as T;
-		}
-
-		span.end();
-
-		return result;
-	};
-
-	return tracer === undefined ? scoped() : tracer.startActiveSpan(name, scoped);
 }
 
 // ── Loggers: an explicit span tree, plus context-binding sub-loggers ──────────────────────────--
@@ -228,14 +213,17 @@ export class Logger {
 	protected readonly context: Attrs;
 	protected readonly host?: Span;
 
-	constructor(context: Attrs = {}, host?: Span) {
+	public constructor(context: Attrs = {}, host?: Span) {
 		this.context = context;
 		this.host = host;
 	}
 
 	/** A sub-logger that binds extra context into every record it emits — no span, no new tree level. */
-	child(context: Attrs): Logger {
-		return new Logger({ ...this.context, ...context }, this.hostSpan());
+	public child(context: Attrs): Logger {
+		return new Logger({
+			...this.context,
+			...context
+		}, this.hostSpan());
 	}
 
 	/**
@@ -245,10 +233,13 @@ export class Logger {
 	 * promise settles (with `{ error: <name> }` if it threw), and `span` returns what `run` did. With a runtime tracer
 	 * set (`setTracer`), it's the active span there for all of `run`.
 	 */
-	span(name: string, attrs?: Attrs): Span;
-	span<T>(name: string, attrs: Attrs, run: (span: Span) => T): T;
-	span<T>(name: string, attrs: Attrs = {}, run?: (span: Span) => T): Span | T {
-		return open(name, attrs, this.hostSpan(), { ...this.context, ...attrs }, run);
+	public span(name: string, attrs?: Attrs): Span;
+	public span<T>(name: string, attrs: Attrs, run: (span: Span) => T): T;
+	public span<T>(name: string, attrs: Attrs = {}, run?: (span: Span) => T): Span | T {
+		return open(name, attrs, this.hostSpan(), {
+			...this.context,
+			...attrs
+		}, run);
 	}
 
 	/**
@@ -258,19 +249,22 @@ export class Logger {
 	 * stitches into one trace instead of a fresh root on the far side. Inherits this logger's bound context
 	 * (e.g. its `source`), exactly like `span`, so the continued span is still attributed to this context.
 	 */
-	continueSpan(remote: { "traceId": string; "parentSpanId": string }, name: string, attrs?: Attrs): Span;
-	continueSpan<T>(remote: { "traceId": string; "parentSpanId": string }, name: string, attrs: Attrs, run: (span: Span) => T): T;
-	continueSpan<T>(remote: { "traceId": string; "parentSpanId": string }, name: string, attrs: Attrs = {}, run?: (span: Span) => T): Span | T {
-		return open(name, attrs, { "id": remote.parentSpanId, "traceId": remote.traceId, "depth": 0 }, { ...this.context, ...attrs }, run);
+	public continueSpan(remote: { "traceId": string; "parentSpanId": string }, name: string, attrs?: Attrs): Span;
+	public continueSpan<T>(remote: { "traceId": string; "parentSpanId": string }, name: string, attrs: Attrs, run: (span: Span) => T): T;
+	public continueSpan<T>(remote: { "traceId": string; "parentSpanId": string }, name: string, attrs: Attrs = {}, run?: (span: Span) => T): Span | T {
+		return open(name, attrs, { "id": remote.parentSpanId, "traceId": remote.traceId, "depth": 0 }, {
+			...this.context,
+			...attrs
+		}, run);
 	}
 
-	log(level: Level, message: string, attrs?: Attrs): void { this.emit("log", level, message, attrs); }
-	trace(message: string, attrs?: Attrs): void { this.emit("log", "trace", message, attrs); }
-	debug(message: string, attrs?: Attrs): void { this.emit("log", "debug", message, attrs); }
-	info(message: string, attrs?: Attrs): void { this.emit("log", "info", message, attrs); }
-	warn(message: string, attrs?: Attrs): void { this.emit("log", "warn", message, attrs); }
-	error(message: string, attrs?: Attrs): void { this.emit("log", "error", message, attrs); }
-	fatal(message: string, attrs?: Attrs): void { this.emit("log", "fatal", message, attrs); }
+	public log(level: Level, message: string, attrs?: Attrs): void { this.emit("log", level, message, attrs); }
+	public trace(message: string, attrs?: Attrs): void { this.emit("log", "trace", message, attrs); }
+	public debug(message: string, attrs?: Attrs): void { this.emit("log", "debug", message, attrs); }
+	public info(message: string, attrs?: Attrs): void { this.emit("log", "info", message, attrs); }
+	public warn(message: string, attrs?: Attrs): void { this.emit("log", "warn", message, attrs); }
+	public error(message: string, attrs?: Attrs): void { this.emit("log", "error", message, attrs); }
+	public fatal(message: string, attrs?: Attrs): void { this.emit("log", "fatal", message, attrs); }
 
 	/** The enclosing span whose identity/depth stamp this logger's records (undefined at the root). */
 	protected hostSpan(): Span | undefined {
@@ -310,32 +304,39 @@ export interface SpanRef {
 }
 
 export class Span extends Logger {
-	readonly id = randomHex(8); // W3C span id (64-bit hex)
-	readonly name: string;
-	readonly parentId?: string;
-	readonly traceId: string;
-	readonly depth: number;
+	public readonly id = randomHex(8); // W3C span id (64-bit hex)
+	public readonly name: string;
+	public readonly parentId?: string;
+	public readonly traceId: string;
+	public readonly depth: number;
 	/** This span's counterpart in the runtime's tracer, when one is set (`setTracer`). */
-	readonly runtime?: TracerSpan;
+	public readonly runtime?: TracerSpan;
 	private readonly startMs = performance.now();
 	private ended = false;
 
-	constructor(name: string, attrs: Attrs = {}, parent?: SpanRef, context: Attrs = attrs, runtime?: TracerSpan) {
+	public constructor(name: string, attrs: Attrs = {}, parent?: SpanRef, context: Attrs = attrs, runtime?: TracerSpan) {
 		super(context);
 
 		this.name = name;
 		this.parentId = parent?.id;
 		this.traceId = parent?.traceId ?? randomHex(16); // W3C trace id (128-bit hex); descendants inherit the root's
-		this.depth = parent ? parent.depth + 1 : 0;
+		this.depth = parent
+			? parent.depth + 1
+			: 0;
 		this.runtime = runtime;
 
-		runtime?.setAttributes({ ...attributes(context), "logger.trace_id": this.traceId, "logger.span_id": this.id, "logger.parent_span_id": this.parentId });
+		runtime?.setAttributes({
+			...attributes(context),
+			"logger.trace_id": this.traceId,
+			"logger.span_id": this.id,
+			"logger.parent_span_id": this.parentId
+		});
 
 		this.emit("span-open", "trace", "span started", attrs);
 	}
 
 	/** Close the span and report its duration. Idempotent. */
-	end(attrs: Attrs = {}): void {
+	public end(attrs: Attrs = {}): void {
 		if (this.ended) {
 			return;
 		}
@@ -349,13 +350,51 @@ export class Span extends Logger {
 	}
 
 	/** `using span = log.span(...)` auto-ends on scope exit, even on throw. Needs a `using`-capable runtime. */
-	[Symbol.dispose](): void {
+	public [Symbol.dispose](): void {
 		this.end();
 	}
 
 	protected override hostSpan(): this {
 		return this;
 	}
+}
+
+/** Open a span: as a handle, or — given `run` — for exactly as long as `run`, active in the runtime's tracer. */
+function open<T>(name: string, attrs: Attrs, parent: SpanRef | undefined, context: Attrs, run?: (span: Span) => T): Span | T {
+	if (run === undefined) {
+		return new Span(name, attrs, parent, context, tracer?.startSpan(name));
+	}
+
+	const scoped = (runtime?: TracerSpan): T => {
+		const span = new Span(name, attrs, parent, context, runtime);
+		let result: T;
+
+		try {
+			result = run(span);
+		} catch (error) {
+			fail(span, error);
+			throw error;
+		}
+
+		if (result instanceof Promise) {
+			return result.then((value) => {
+				span.end();
+
+				return value;
+			}, (error: unknown) => {
+				fail(span, error);
+				throw error;
+			}) as T;
+		}
+
+		span.end();
+
+		return result;
+	};
+
+	return tracer === undefined
+		? scoped()
+		: tracer.startActiveSpan(name, scoped);
 }
 
 /** Root logger: `log.span(...)` opens a top-level span, `log.child(...)` binds context, `log.info(...)` logs at the root. */
@@ -367,7 +406,9 @@ export const logger = (context: Attrs): Logger => log.child(context);
 // ── Application output (the stdout counterpart to the stderr logger) ───────────────────────────--
 
 function toLine(args: unknown[]): string {
-	return args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" ");
+	return args.map((arg) => (typeof arg === "string"
+		? arg
+		: JSON.stringify(arg))).join(" ");
 }
 
 /** The program's data → stdout, newline included (Python's `print`). Browser: one `console.log`. */
@@ -405,13 +446,21 @@ interface RecordParts {
 }
 
 function renderParts(record: LogRecord): RecordParts {
-	const parts: RecordParts = { "indent": "  ".repeat(record.depth), "head": record.message, "attrs": Object.keys(record.attrs).length ? JSON.stringify(record.attrs) : "" };
+	const parts: RecordParts = {
+		"indent": "  ".repeat(record.depth),
+		"head": record.message,
+		"attrs": Object.keys(record.attrs).length
+			? JSON.stringify(record.attrs)
+			: ""
+	};
 
 	if (record.kind === "span-open") {
 		parts.head = `→ ${record.span}`;
 	} else if (record.kind === "span-close") {
 		parts.head = `← ${record.span}`;
-		parts.timing = record.durationMs === undefined ? "incomplete" : `${record.durationMs.toFixed(1)}ms`;
+		parts.timing = record.durationMs === undefined
+			? "incomplete"
+			: `${record.durationMs.toFixed(1)}ms`;
 	} else if (record.level === "warn" || record.level === "error" || record.level === "fatal") {
 		parts.level = record.level.toUpperCase();
 	}
@@ -428,29 +477,49 @@ function renderParts(record: LogRecord): RecordParts {
 export function renderRecord(record: LogRecord): string {
 	const { indent, head, timing, attrs } = renderParts(record);
 
-	return `${indent}${head}${timing === undefined ? "" : ` (${timing})`}${attrs === "" ? "" : ` ${attrs}`}`;
+	return `${indent}${head}${timing === undefined
+		? ""
+		: ` (${timing})`}${attrs === ""
+		? ""
+		: ` ${attrs}`}`;
 }
 
 // ── Sinks ─────────────────────────────────────────────────────────────────────────────────────--
 
-const COLOR = { "cyan": "[36m", "yellow": "[33m", "red": "[31m", "dim": "[2m", "reset": "[0m" };
+const COLOR = {
+	"cyan": "[36m",
+	"yellow": "[33m",
+	"red": "[31m",
+	"dim": "[2m",
+	"reset": "[0m"
+};
 
 /** Node human tree: `renderParts` with color — cyan spans (red when a close has no timing), dim timing/attrs,
  *  yellow/red level labels. */
 function ansiTreeSink(record: LogRecord): void {
 	const { indent, head, timing, level, attrs } = renderParts(record);
-	const extra = attrs === "" ? "" : ` ${COLOR.dim}${attrs}${COLOR.reset}`;
+	const extra = attrs === ""
+		? ""
+		: ` ${COLOR.dim}${attrs}${COLOR.reset}`;
 
 	if (record.kind === "span-open" || record.kind === "span-close") {
-		const color = timing === "incomplete" ? COLOR.red : COLOR.cyan;
-		const time = timing === undefined ? "" : ` ${COLOR.dim}(${timing})${COLOR.reset}`;
+		const color = timing === "incomplete"
+			? COLOR.red
+			: COLOR.cyan;
+		const time = timing === undefined
+			? ""
+			: ` ${COLOR.dim}(${timing})${COLOR.reset}`;
 
 		process.stderr.write(`${indent}${color}${head}${COLOR.reset}${time}${extra}\n`);
 
 		return;
 	}
 
-	const label = level === undefined ? "" : `${level === "WARN" ? COLOR.yellow : COLOR.red}${level}${COLOR.reset} `;
+	const label = level === undefined
+		? ""
+		: `${level === "WARN"
+			? COLOR.yellow
+			: COLOR.red}${level}${COLOR.reset} `;
 
 	process.stderr.write(`${indent}${label}${head}${extra}\n`);
 }
@@ -460,7 +529,9 @@ function consoleGroupSink(record: LogRecord): void {
 	// Same text as the other renderers; attrs stay an object so devtools can expand them, and depth comes
 	// from console.group nesting rather than the indent.
 	const { head, timing } = renderParts(record);
-	const args = Object.keys(record.attrs).length ? [record.attrs] : [];
+	const args = Object.keys(record.attrs).length
+		? [record.attrs]
+		: [];
 
 	if (record.kind === "span-open") {
 		console.group(head);
@@ -480,7 +551,15 @@ function consoleGroupSink(record: LogRecord): void {
 
 /** The console method for a level, so devtools and Workers Logs file each record under its severity. */
 function consoleMethod(level: Level): (...args: unknown[]) => void {
-	return level === "error" || level === "fatal" ? console.error : level === "warn" ? console.warn : console.log;
+	if (level === "error" || level === "fatal") {
+		return console.error;
+	}
+
+	if (level === "warn") {
+		return console.warn;
+	}
+
+	return console.log;
 }
 
 /** Roarr-compatible `{ time, sequence, version, message, context }`; span/domain data under `context`. */
@@ -524,7 +603,14 @@ function jsonSink(record: LogRecord): void {
 
 /** A synthetic close for a span that opened but never ended — visible, error-level, no duration. */
 function incompleteClose(open: LogRecord): LogRecord {
-	return { ...open, "kind": "span-close", "level": "error", "message": "span did not end", "attrs": { "incomplete": true }, "durationMs": undefined };
+	return {
+		...open,
+		"kind": "span-close",
+		"level": "error",
+		"message": "span did not end",
+		"attrs": { "incomplete": true },
+		"durationMs": undefined
+	};
 }
 
 /**
@@ -567,7 +653,9 @@ export function buffered(sink: Sink): Sink & { "drain": () => void } {
 			}
 		}
 
-		const close = closes.get(id) ?? (open ? incompleteClose(open) : undefined);
+		const close = closes.get(id) ?? (open
+			? incompleteClose(open)
+			: undefined);
 
 		if (close) {
 			pass(close);

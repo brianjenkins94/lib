@@ -57,10 +57,16 @@ function shellFor(command: string, opts: ExecOptions): boolean {
  *  otherwise word-split or trip a metacharacter. Simple cross-platform double-quoting — enough for the
  *  flag-shaped args these commands take; a pathological arg on cmd.exe is the known edge. */
 function quote(arg: string): string {
-	return /[\s"'`$&|;<>(){}!^%]/u.test(arg) ? `"${arg.replace(/(["\\])/gu, "\\$1")}"` : arg;
+	return /[\s"'`$&|;<>(){}!^%]/u.test(arg)
+		? `"${arg.replace(/(["\\])/gu, "\\$1")}"`
+		: arg;
 }
 
-const prep = (args: string[], shell: boolean): string[] => (shell ? args.map(quote) : args);
+function prep(args: string[], shell: boolean): string[] {
+	return shell
+		? args.map(quote)
+		: args;
+}
 
 /**
  * Run a command to completion, ASYNC. Resolves with the full `ExecResult` on ANY exit (a non-zero exit is NOT
@@ -70,25 +76,54 @@ const prep = (args: string[], shell: boolean): string[] => (shell ? args.map(quo
 export function exec(command: string, args: string[] = [], opts: ExecOptions = {}): Promise<ExecResult> {
 	const shell = shellFor(command, opts);
 	const stdio = opts.stdio ?? "pipe";
-	const child = cp.spawn(command, prep(args, shell), { "cwd": opts.cwd, "env": opts.env, "shell": shell, "stdio": opts.input !== undefined && stdio === "inherit" ? ["pipe", "inherit", "inherit"] : stdio });
+	const child = cp.spawn(command, prep(args, shell), {
+		"cwd": opts.cwd,
+		"env": opts.env,
+		"shell": shell,
+		"stdio": opts.input !== undefined && stdio === "inherit"
+			? ["pipe", "inherit", "inherit"]
+			: stdio
+	});
 
-	if (opts.input !== undefined) { child.stdin?.end(opts.input); }
+	if (opts.input !== undefined) {
+		child.stdin?.end(opts.input);
+	}
 
 	let timedOut = false;
-	const timer = opts.timeoutMs === undefined ? undefined : setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, opts.timeoutMs);
+	const timer = opts.timeoutMs === undefined
+		? undefined
+		: setTimeout(() => {
+				timedOut = true;
+				child.kill("SIGKILL");
+			}, opts.timeoutMs);
 
 	return new Promise((resolve, reject) => {
-		child.once("error", (error) => { clearTimeout(timer); reject(error); });   // ENOENT/EACCES etc. — reject instead of hanging
+		// ENOENT/EACCES etc. — reject instead of hanging
+		child.once("error", (error) => {
+			clearTimeout(timer);
+			reject(error);
+		});
 
 		// `text` (node:stream/consumers) consumes each stream to a string — no manual on("data") accumulation.
 		// A pipe-less stdio (inherit/ignore) has no stream, so those resolve to "".
 		Promise.all([
-			child.stdout ? text(child.stdout) : Promise.resolve(""),
-			child.stderr ? text(child.stderr) : Promise.resolve(""),
+			child.stdout
+				? text(child.stdout)
+				: Promise.resolve(""),
+			child.stderr
+				? text(child.stderr)
+				: Promise.resolve(""),
 			once(child, "close")
 		]).then(([stdout, stderr, [code]]) => {
 			clearTimeout(timer);
-			resolve({ "command": command, "exitCode": (code as number | null) ?? 1, "stdout": stdout.trim(), "stderr": stderr.trim(), "ok": code === 0, "timedOut": timedOut });
+			resolve({
+				"command": command,
+				"exitCode": (code as number | null) ?? 1,
+				"stdout": stdout.trim(),
+				"stderr": stderr.trim(),
+				"ok": code === 0,
+				"timedOut": timedOut
+			});
 		}, reject);
 	});
 }
@@ -114,9 +149,18 @@ export function fire(command: string, args: string[] = [], opts: ExecOptions = {
 	const shell = shellFor(command, opts);
 
 	return new Promise((resolve) => {
-		const child = cp.spawn(command, prep(args, shell), { "cwd": opts.cwd, "env": opts.env, "shell": shell, "stdio": "ignore" });
+		const child = cp.spawn(command, prep(args, shell), {
+			"cwd": opts.cwd,
+			"env": opts.env,
+			"shell": shell,
+			"stdio": "ignore"
+		});
 
-		child.on("error", () => { resolve(false); });
-		child.on("close", (code) => { resolve(code === 0); });
+		child.on("error", () => {
+			resolve(false);
+		});
+		child.on("close", (code) => {
+			resolve(code === 0);
+		});
 	});
 }

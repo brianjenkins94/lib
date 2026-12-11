@@ -20,6 +20,7 @@ export const defaults: InlineConfig = {
 		"minify": false,
 		"emptyOutDir": true,
 		"modulePreload": { "polyfill": false },
+		// eslint-disable-next-line ts/no-deprecated -- Consumers merge their own `rollupOptions` over these defaults, so the key moves when they do.
 		"rollupOptions": {
 			"output": {
 				"entryFileNames": "[name].js",

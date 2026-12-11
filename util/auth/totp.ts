@@ -27,7 +27,10 @@ export function base32(bytes: Uint8Array): string {
 }
 
 export function unbase32(text: string): Uint8Array<ArrayBuffer> {
-	const bits = [...text.toUpperCase().replaceAll(/[\s=]/gu, "")].map((character) => BASE32.indexOf(character).toString(2).padStart(5, "0")).join("");
+	const bits = [
+		// eslint-disable-next-line ts/no-misused-spread -- Base32 text is ASCII, where each code point is one character.
+		...text.toUpperCase().replaceAll(/[\s=]/gu, "")
+	].map((character) => BASE32.indexOf(character).toString(2).padStart(5, "0")).join("");
 
 	return Uint8Array.from(bits.match(/.{8}/gu) ?? [], (byte) => Number.parseInt(byte, 2));
 }
@@ -71,14 +74,26 @@ export async function verifyTotp(secret: Uint8Array<ArrayBuffer>, code: string, 
 }
 
 /** The URI an authenticator app reads from the QR code: `account` at `issuer`. */
-export const otpauthUri = (secret: Uint8Array, account: string, issuer: string): string => `otpauth://totp/${encodeURIComponent(`${issuer}:${account}`)}?${new URLSearchParams({ "secret": base32(secret), "issuer": issuer, "algorithm": "SHA1", "digits": String(DIGITS), "period": String(PERIOD) })}`;
+export function otpauthUri(secret: Uint8Array, account: string, issuer: string): string {
+	return `otpauth://totp/${encodeURIComponent(`${issuer}:${account}`)}?${new URLSearchParams({
+		"secret": base32(secret),
+		"issuer": issuer,
+		"algorithm": "SHA1",
+		"digits": String(DIGITS),
+		"period": String(PERIOD)
+	})}`;
+}
 
 /** Recovery codes: `count` of them (10), each 10 symbols of util/auth/codes' 32, shown as `ABCDE-FGHJK`: 50 bits apiece. */
-export const newRecoveryCodes = (count = 10): string[] => Array.from({ "length": count }, () => {
-	const symbols = [...crypto.getRandomValues(new Uint8Array(10))].map((byte) => ALPHABET[byte % ALPHABET.length]).join("");
+export function newRecoveryCodes(count = 10): string[] {
+	return Array.from({ "length": count }, () => {
+		const symbols = [
+			...crypto.getRandomValues(new Uint8Array(10))
+		].map((byte) => ALPHABET[byte % ALPHABET.length]).join("");
 
-	return `${symbols.slice(0, 5)}-${symbols.slice(5)}`;
-});
+		return `${symbols.slice(0, 5)}-${symbols.slice(5)}`;
+	});
+}
 
 /** A recovery code as typed, compared: case, the dash and spaces don't matter. */
 export const typedRecovery = (code: string): string => code.toUpperCase().replaceAll(/[\s-]/gu, "");
@@ -91,7 +106,12 @@ if (isEntry(import.meta)) {
 	const rfc = new TextEncoder().encode("12345678901234567890");
 
 	// RFC 6238's SHA-1 test vectors (8 digits).
-	for (const [time, code] of [[59, "94287082"], [1_111_111_109, "07081804"], [1_234_567_890, "89005924"], [20_000_000_000, "65353130"]] as const) {
+	for (const [time, code] of [
+		[59, "94287082"],
+		[1_111_111_109, "07081804"],
+		[1_234_567_890, "89005924"],
+		[20_000_000_000, "65353130"]
+	] as const) {
 		assert.equal(await hotp(rfc, Math.floor(time / PERIOD), 8), code, String(time));
 	}
 

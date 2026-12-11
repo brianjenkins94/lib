@@ -40,7 +40,7 @@ export interface ClientOptions {
 
 interface Tokens { "accessToken": string; "refreshToken": string }
 
-export function createClient({ api, clientId, redirectUri, par = false, authorizePath = par ? "/auth/start" : "/auth/github/start", tokensKey, pendingKey, database: databaseName, signedOutEvent }: ClientOptions) {
+export function createClient({ api, clientId, redirectUri, par = false, authorizePath = par ? "/auth/start" : "/auth/github/start", tokensKey, pendingKey, "database": databaseName, signedOutEvent }: ClientOptions) {
 	const as: oauth.AuthorizationServer = {
 		"issuer": api,
 		"authorization_endpoint": `${api}${authorizePath}`,
@@ -62,9 +62,11 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 			request.onupgradeneeded = () => {
 				request.result.createObjectStore(STORE);
 			};
+
 			request.onsuccess = () => {
 				resolve(request.result);
 			};
+
 			request.onerror = () => {
 				reject(request.error ?? new Error("IndexedDB wouldn't open"));
 			};
@@ -81,6 +83,7 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 			transaction.oncomplete = () => {
 				resolve(request?.result as T);
 			};
+
 			transaction.onerror = () => {
 				reject(transaction.error ?? new Error("IndexedDB transaction failed"));
 			};
@@ -111,9 +114,14 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 	/** RFC 7638's thumbprint of the key's public half: what the server binds the sign-in to (`dpop_jkt`). */
 	async function thumbprint(publicKey: CryptoKey): Promise<string> {
 		const { crv, kty, x, y } = await crypto.subtle.exportKey("jwk", publicKey);
-		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ crv, kty, x, y })));
+		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({
+			"crv": crv,
+			"kty": kty,
+			"x": x,
+			"y": y
+		})));
 
-		return btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+		return btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll("+", "-").replaceAll("/", "_").replace(/[=]+$/u, "");
 	}
 
 	/** One DPoP handle for the session: it remembers the server's nonce, so it's asked for once, not on every request. */
@@ -123,7 +131,14 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 	const local = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/u.test(api);
 
 	/** Each request's options: its DPoP proof, and, for a local server only, plain HTTP allowed. */
-	const options = async (): Promise<{ "DPoP": oauth.DPoPHandle; [oauth.allowInsecureRequests]?: boolean }> => ({ "DPoP": await dpop(), ...local ? { [oauth.allowInsecureRequests]: true } : {} });
+	// eslint-disable-next-line ts/naming-convention, ts/no-deprecated -- DPoP is oauth4webapi's option name, and allowInsecureRequests is marked deprecated only to stand out: it has no replacement, and it's set for a local server only.
+	const options = async (): Promise<{ "DPoP": oauth.DPoPHandle; [oauth.allowInsecureRequests]?: boolean }> => ({
+		"DPoP": await dpop(),
+		...local
+			// eslint-disable-next-line ts/no-deprecated -- It has no replacement, and it's set for a local server only.
+			? { [oauth.allowInsecureRequests]: true }
+			: {}
+	});
 
 	function dpop(): Promise<oauth.DPoPHandle> {
 		handle ??= key().then((pair) => oauth.DPoP(client, pair));
@@ -137,7 +152,9 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 		try {
 			const raw = localStorage.getItem(tokensKey);
 
-			return raw === null ? undefined : JSON.parse(raw) as Tokens;
+			return raw === null
+				? undefined
+				: JSON.parse(raw) as Tokens;
 		} catch {
 			return undefined;
 		}
@@ -145,7 +162,7 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 
 	function store(tokens: oauth.TokenEndpointResponse | undefined): void {
 		try {
-			if (tokens === undefined || tokens.refresh_token === undefined) {
+			if (tokens?.refresh_token === undefined) {
 				localStorage.removeItem(tokensKey);
 			} else {
 				localStorage.setItem(tokensKey, JSON.stringify({ "accessToken": tokens.access_token, "refreshToken": tokens.refresh_token }));
@@ -179,10 +196,16 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 	async function signIn(): Promise<void> {
 		const verifier = oauth.generateRandomCodeVerifier();
 		const state = oauth.generateRandomState();
-		const url = new URL(as.authorization_endpoint as string);
+		const url = new URL(as.authorization_endpoint);
 
 		if (par) {
-			const parameters = new URLSearchParams({ "response_type": "code", "redirect_uri": redirectUri(), "state": state, "code_challenge": await oauth.calculatePKCECodeChallenge(verifier), "code_challenge_method": "S256" });
+			const parameters = new URLSearchParams({
+				"response_type": "code",
+				"redirect_uri": redirectUri(),
+				"state": state,
+				"code_challenge": await oauth.calculatePKCECodeChallenge(verifier),
+				"code_challenge_method": "S256"
+			});
 			const pushed = await withNonce(
 				async () => oauth.pushedAuthorizationRequest(as, client, none, parameters, await options()),
 				async (response) => oauth.processPushedAuthorizationResponse(as, client, response)
@@ -254,7 +277,9 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 
 		if (tokens !== undefined) {
 			// RFC 7009 has no DPoP, but a DPoP server's /revoke wants a proof from the sign-in's key: sent as a resource request.
-			const revoke = async (): Promise<Response> => oauth.protectedResourceRequest(tokens.accessToken, "POST", new URL(as.revocation_endpoint as string), new Headers({ "content-type": "application/x-www-form-urlencoded" }), new URLSearchParams({ "token": tokens.refreshToken }).toString(), await options()).catch((error: unknown) => (error instanceof oauth.WWWAuthenticateChallengeError ? error.response : Response.error()));
+			const revoke = async (): Promise<Response> => oauth.protectedResourceRequest(tokens.accessToken, "POST", new URL(as.revocation_endpoint), new Headers({ "content-type": "application/x-www-form-urlencoded" }), new URLSearchParams({ "token": tokens.refreshToken }).toString(), await options()).catch((error: unknown) => (error instanceof oauth.WWWAuthenticateChallengeError
+				? error.response
+				: Response.error()));
 
 			if ((await revoke()).status === 400) {
 				await revoke();
@@ -311,30 +336,34 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 			try {
 				return await request();
 			} catch (error) {
-				if (attempt === 0 && oauth.isDPoPNonceError(error)) {
-					continue;
-				}
+				if (attempt > 0 || !oauth.isDPoPNonceError(error)) {
+					if (error instanceof oauth.WWWAuthenticateChallengeError) {
+						return error.response;
+					}
 
-				if (error instanceof oauth.WWWAuthenticateChallengeError) {
-					return error.response;
+					throw error;
 				}
-
-				throw error;
 			}
 		}
 	}
 
 	/** A `fetch` for the server: the token and a proof on every request; a stale token refreshed once and retried. */
 	const dpopFetch: typeof fetch = async (input, init = {}) => {
-		const url = new URL(input instanceof Request ? input.url : String(input));
-		const method = init.method ?? (input instanceof Request ? input.method : "GET");
+		const url = new URL(input instanceof Request
+			? input.url
+			: String(input));
+		const method = init.method ?? (input instanceof Request
+			? input.method
+			: "GET");
 		const headers = new Headers(init.headers);
 		const body = (init.body ?? undefined) as oauth.ProtectedResourceRequestBody | undefined;
 		const sent = stored()?.refreshToken;
 		let response = await send(url, method, headers, body);
 
 		if (response.status === 401 && isSignedIn()) {
-			response = await refresh(sent) ? await send(url, method, headers, body) : response;
+			response = await refresh(sent)
+				? await send(url, method, headers, body)
+				: response;
 
 			if (response.status === 401) {
 				store(undefined);
@@ -350,7 +379,13 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 
 	/** A JSON call on the server, signed in (GET, or POST of a form): its answer, or an error naming the path and status. */
 	async function json<T>(path: string, form?: Record<string, string>): Promise<T> {
-		const response = await dpopFetch(`${api}${path}`, form === undefined ? {} : { "method": "POST", "headers": { "content-type": "application/x-www-form-urlencoded" }, "body": new URLSearchParams(form).toString() });
+		const response = await dpopFetch(`${api}${path}`, form === undefined
+			? {}
+			: {
+					"method": "POST",
+					"headers": { "content-type": "application/x-www-form-urlencoded" },
+					"body": new URLSearchParams(form).toString()
+				});
 
 		if (!response.ok) {
 			throw new Error(`${path}: ${response.status}`);
@@ -359,5 +394,14 @@ export function createClient({ api, clientId, redirectUri, par = false, authoriz
 		return response.json() as Promise<T>;
 	}
 
-	return { "api": api, isSignedIn, signIn, completeSignIn, signOut, forget, "fetch": dpopFetch, json };
+	return {
+		"api": api,
+		"isSignedIn": isSignedIn,
+		"signIn": signIn,
+		"completeSignIn": completeSignIn,
+		"signOut": signOut,
+		"forget": forget,
+		"fetch": dpopFetch,
+		"json": json
+	};
 }

@@ -6,7 +6,9 @@ export class EventEmitter {
 
 		this.events[event].push(listener);
 
-		return () => { this.off(event, listener); };
+		return () => {
+			this.off(event, listener);
+		};
 	}
 
 	public off(event?, listener?) {
@@ -20,13 +22,16 @@ export class EventEmitter {
 	}
 
 	public emit(event, ...args) {
-		const listeners = [...(this.events[event] ?? []), ...(this.events["*"] ?? [])];
+		const listeners = [
+			...(this.events[event] ?? []),
+			...(this.events["*"] ?? [])
+		];
 
 		return Promise.allSettled(listeners.map((fn) => fn(...args)));
 	}
 
 	public once(event, listener) {
-		const off = this.on(event, (...args: any[]) => {
+		const off = this.on(event, (...args: unknown[]) => {
 			off();
 			listener(...args);
 		});

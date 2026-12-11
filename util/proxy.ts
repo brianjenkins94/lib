@@ -37,7 +37,7 @@ export interface ProxyOptions {
 }
 
 /** Forward a Node `IncomingMessage` upstream and stream the answer back onto `response` (Express or plain Node). */
-export async function proxy(request, response, { "fetch": send = fetch, "to": to = request.url, "headers": extra = {}, "redirect": redirect }: ProxyOptions = {}) {
+export async function proxy(request, response, { "fetch": send = fetch, to = request.url, "headers": extra = {}, redirect }: ProxyOptions = {}) {
 	const proxyResponse = await send(new Request(to, {
 		"method": request.method,
 		"headers": new Headers(Object.entries<string>({
@@ -45,9 +45,13 @@ export async function proxy(request, response, { "fetch": send = fetch, "to": to
 			"accept-encoding": "identity",
 			...extra
 		}).filter(([header]) => !UNSAFE_HEADERS.includes(header))),
-		"body": request.method === "GET" || request.method === "HEAD" ? undefined : request,
-		...redirect === undefined ? {} : { "redirect": redirect },
-		// @ts-expect-error
+		"body": request.method === "GET" || request.method === "HEAD"
+			? undefined
+			: request,
+		...redirect === undefined
+			? {}
+			: { "redirect": redirect },
+		// @ts-expect-error -- RequestInit's type has no `duplex`, but Node's fetch needs it to stream a request body.
 		"duplex": "half"
 	}));
 

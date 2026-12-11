@@ -12,14 +12,22 @@ import { externalOptionalDeps, polyfillNodeRolldown } from "@brianjenkins94/util
 import { virtualFileSystem } from "@brianjenkins94/util/vite/plugins/virtualFileSystem";
 import { chromium } from "playwright";
 
+function braveBinaryOnWindows() {
+	const systemWide = path.join(process.env["ProgramW6432"] ?? "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe");
+
+	return fs.existsSync(systemWide)
+		? systemWide
+		: path.join(process.env["LOCALAPPDATA"] ?? "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe");
+}
+
 const browsers = {
 	"Brave": {
 		"binary": isWindows
-			? (fs.existsSync(path.join(process.env["ProgramW6432"] ?? "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe"))
-					? path.join(process.env["ProgramW6432"] ?? "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
-					: path.join(process.env["LOCALAPPDATA"] ?? "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe"))
+			? braveBinaryOnWindows()
 			: path.join("/", "Applications", "Brave Browser.app", "Contents", "MacOS", "Brave Browser"),
-		"killArgs": isWindows ? ["/F", "/IM", "brave.exe", "/T"] : ["-INT", "\"Brave Browser\""],
+		"killArgs": isWindows
+			? ["/F", "/IM", "brave.exe", "/T"]
+			: ["-INT", "\"Brave Browser\""],
 		"profile": isWindows
 			? path.join(process.env["LOCALAPPDATA"] ?? "", "BraveSoftware", "Brave-Browser", "User Data")
 			: path.join(process.env["HOME"] ?? "", "Library", "Application Support", "BraveSoftware", "Brave-Browser")
@@ -28,7 +36,9 @@ const browsers = {
 		"binary": isWindows
 			? path.join(process.env["ProgramW6432"] ?? "", "Google", "Chrome", "Application", "chrome.exe")
 			: path.join("/", "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
-		"killArgs": isWindows ? ["/F", "/IM", "chrome.exe", "/T"] : ["-INT", "\"Google Chrome\""],
+		"killArgs": isWindows
+			? ["/F", "/IM", "chrome.exe", "/T"]
+			: ["-INT", "\"Google Chrome\""],
 		"profile": isWindows
 			? path.join(process.env["LOCALAPPDATA"] ?? "", "Google", "Chrome", "User Data")
 			: path.join(process.env["HOME"] ?? "", "Library", "Application Support", "Google", "Chrome")
@@ -104,8 +114,10 @@ export async function launch(url, options?) {
 		"headless": false
 	};
 
+	// eslint-disable-next-line require-atomic-updates -- Two first calls at once would each launch a browser and the last one kept; callers launch one page at a time.
 	browser ??= await chromium.launch(options);
 
+	// eslint-disable-next-line require-atomic-updates -- As with browser, the last of two racing first calls is kept.
 	context ??= await browser.newContext();
 
 	const page: Page = await context.newPage();
@@ -132,7 +144,11 @@ const contents = async function({ url, query, options, id, tap }) {
 	// no such hook. Each `evaluate` gets its own `sinks`, so concurrent requests don't collide, and every
 	// record carries a span id, so many requests can share one tap and still be disentangled downstream.
 	if (tap && globalThis[tap]) {
-		sinks.push((record) => { try { globalThis[tap](record); } catch {} });
+		sinks.push((record) => {
+			try {
+				globalThis[tap](record);
+			} catch {}
+		});
 	}
 
 	if (!globalThis.fetch.toString().includes("[native code]")) {
@@ -142,10 +158,12 @@ const contents = async function({ url, query, options, id, tap }) {
 
 		document.body.append(iframe);
 
+		// eslint-disable-next-line ts/unbound-method -- It becomes the page's global fetch, which is called unbound like any global.
 		globalThis.fetch = iframe.contentWindow.fetch;
 	}
 
 	globalThis["__fido"] ??= {};
+	// eslint-disable-next-line require-atomic-updates, ts/no-use-before-define -- This function runs in the page as text, where fido is the bundle's import and each id is its own slot.
 	globalThis["__fido"][id] = await fido[options["method"].toLowerCase()](url, query, options);
 }.toString();
 
@@ -158,6 +176,7 @@ try {
 let bundle;
 
 async function fetchFactory(baseUrl?, defaultOptions = {}) {
+	// eslint-disable-next-line require-atomic-updates -- Racing first calls each build the same bundle, so whichever is kept is right.
 	bundle ??= (await vite.build({
 		"mode": "production",
 		"root": __root,
@@ -178,7 +197,10 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 		},
 		"plugins": [
 			externalOptionalDeps(),
-			{ ...polyfillNodeRolldown(["path", "url", "util"]), "enforce": "pre" },
+			{
+				...polyfillNodeRolldown(["path", "url", "util"]),
+				"enforce": "pre"
+			},
 			virtualFileSystem({
 				"index.ts": [
 					"import { fido } from \"./util/fido\";",
@@ -202,6 +224,7 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 		} finally { delete globalThis.__fido[id]; }
 	`;
 
+	// eslint-disable-next-line ts/no-empty-function -- Only its constructor, AsyncFunction, is wanted.
 	const AsyncFunction = async function() { }.constructor;
 
 	return async function(page, url, query?, options?) {
@@ -211,21 +234,32 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 
 		signal?.throwIfAborted();
 
-		// @ts-expect-error
+		// @ts-expect-error -- AsyncFunction is typed as Function, which evaluate doesn't take.
 		const evaluated = page.evaluate(new AsyncFunction(args, functionBody), {
-			"url": url instanceof Request ? url.url : url,
+			"url": url instanceof Request
+				? url.url
+				: url,
 			"query": query,
 			"options": rest,
 			"id": randomUUID(),
 			"tap": defaultOptions["tap"]
 		});
 
-		const result = signal === undefined ? await evaluated : await Promise.race([
-			evaluated,
-			new Promise<never>((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason), { "once": true }); })
-		]);
+		const result = signal === undefined
+			? await evaluated
+			: await Promise.race([
+					evaluated,
+					new Promise<never>((_resolve, reject) => {
+						signal.addEventListener("abort", () => {
+							// eslint-disable-next-line ts/prefer-promise-reject-errors -- An abort rejects with the signal's own reason, as fetch does.
+							reject(signal.reason);
+						}, { "once": true });
+					})
+				]);
 
-		return new Response([101, 204, 205, 304].includes(result.status) ? null : new Uint8Array(result.body), {
+		return new Response([101, 204, 205, 304].includes(result.status)
+			? null
+			: new Uint8Array(result.body), {
 			"status": result.status,
 			"statusText": result.statusText,
 			"headers": result.headers
@@ -236,12 +270,44 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 export function withDefaults(baseUrl?, defaultOptions = {}) {
 	const fido = {
 		"fetch": async (page, url, query?, options?) => (fido.fetch = await fetchFactory(baseUrl, defaultOptions))(page, url, query, options),
-		"get": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "GET" }),
-		"post": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "POST" }),
-		"put": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "PUT" }),
-		"patch": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "PATCH" }),
-		"delete": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "DELETE" }),
-		"poll": (page, url, query?, options?) => poll.call({ "fetch": (url, query, options) => fido.fetch(page, url, query, options) }, url, (options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined)) ?? {}, { "method": "GET", ...(options ?? query) })
+		"get": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "GET"
+		}),
+		"post": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "POST"
+		}),
+		"put": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "PUT"
+		}),
+		"patch": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "PATCH"
+		}),
+		"delete": (page, url, query?, options?) => fido.fetch(page, url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "DELETE"
+		}),
+		"poll": (page, url, query?, options?) => poll.call({
+			"fetch": (url, query, options) => fido.fetch(page, url, query, options)
+		}, url, (options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined)) ?? {}, {
+			"method": "GET",
+			...(options ?? query)
+		})
 	};
 
 	return fido;

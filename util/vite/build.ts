@@ -1,8 +1,8 @@
 import type { InlineConfig } from "vite";
 import * as path from "node:path";
-import { log } from "@brianjenkins94/util/logger";
 import { isEntry } from "@brianjenkins94/util/env";
 import * as fs from "@brianjenkins94/util/fs";
+import { log } from "@brianjenkins94/util/logger";
 import { build, mergeConfig } from "vite";
 import { defaults } from "./defaults";
 
@@ -60,7 +60,9 @@ export async function buildApp(appRoot: string, repoRoot: string, options: Build
 						"assetFileNames": (asset) => {
 							const source = asset.originalFileName;
 
-							return source ? source.replace(/^src\//u, "") : "assets/[name][extname]";
+							return source
+								? source.replace(/^src\//u, "")
+								: "assets/[name][extname]";
 						}
 					}
 				}

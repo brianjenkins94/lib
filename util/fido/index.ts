@@ -8,6 +8,31 @@ import { backoff, defaultRetry } from "./retry";
 
 export { defaultConditionCallback } from "./poll";
 
+function headerLines(response: Response) {
+	const lines = [];
+
+	for (const header of [
+		"Content-Length",
+		"Content-Type",
+		"Retry-After",
+		"Server",
+		"X-Powered-By",
+		/Rate-Limit/ui
+	]) {
+		if (header instanceof RegExp) {
+			for (const [key, value] of response.headers) {
+				if (header.test(key)) {
+					lines.push(key.replace(/^\w|-\w/gu, (match) => match.toUpperCase()) + ": " + value);
+				}
+			}
+		} else if (response.headers.has(header)) {
+			lines.push(header + ": " + response.headers.get(header));
+		}
+	}
+
+	return lines;
+}
+
 function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...options }): Promise<Response> {
 	if (debug && url instanceof Request) {
 		options["body"] = url["body"];
@@ -17,7 +42,9 @@ function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...
 	return new Promise(function(resolve, reject) {
 		const requestBuffer = [];
 
-		const summary = options["method"].toUpperCase() + " " + (url instanceof Request ? url.url : url);
+		const summary = options["method"].toUpperCase() + " " + (url instanceof Request
+			? url.url
+			: url);
 
 		if (debug && options["headers"]?.["Content-Type"] !== undefined) {
 			for (const header of ["Content-Type"]) {
@@ -27,7 +54,9 @@ function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...
 			}
 
 			if (options["headers"]["Content-Type"].endsWith("json")) {
-				requestBuffer.push(...util.inspect(typeof options["body"] === "string" ? JSON.parse(options["body"]) : options["body"], { "compact": false, "maxStringLength": 1000 }).split("\n"));
+				requestBuffer.push(...util.inspect(typeof options["body"] === "string"
+					? JSON.parse(options["body"])
+					: options["body"], { "compact": false, "maxStringLength": 1000 }).split("\n"));
 			}
 		}
 
@@ -42,7 +71,7 @@ function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...
 					didResolve = true;
 					resolve(new Response(JSON.stringify(body), { "status": status }));
 				})
-				.catch(function(error) {
+				.catch(function() {
 					if (cacheHeader === "only-if-cached") {
 						didResolve = true;
 						resolve(new Response(null, {
@@ -53,15 +82,19 @@ function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...
 				});
 		}
 
+		// eslint-disable-next-line ts/no-floating-promises -- cachePromise has caught its own errors, and the limiter passes its errors to reject.
 		cachePromise.then(function() {
 			if (didResolve) {
 				return;
 			}
 
+			// eslint-disable-next-line complexity -- One request's logging, retry and caching read in order here; split up, they'd share most of this scope.
 			limiter.schedule(async function() {
 				const responseBuffer = [];
 
-				using span = debug ? log.span("util.fido." + summary) : undefined;
+				using span = debug
+					? log.span("util.fido." + summary)
+					: undefined;
 
 				if (debug) {
 					for (const line of requestBuffer) {
@@ -74,18 +107,7 @@ function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...
 
 					if (debug) {
 						responseBuffer.push("HTTP " + String(response.status) + " " + response.statusText);
-
-						for (const header of ["Content-Length", "Content-Type", "Retry-After", "Server", "X-Powered-By", /Rate-Limit/ui]) {
-							if (header instanceof RegExp) {
-								for (const [key, value] of response.headers) {
-									if (header.test(key)) {
-										responseBuffer.push(key.replace(/(^\w|-\w)/gu, (match) => match.toUpperCase()) + ": " + value);
-									}
-								}
-							} else if (response.headers.has(header)) {
-								responseBuffer.push(header + ": " + response.headers.get(header));
-							}
-						}
+						responseBuffer.push(...headerLines(response));
 					}
 
 					if (response.status >= 400 && response.status < 500) {
@@ -129,7 +151,12 @@ function extendedFetch(url, { cache, cacheKey, debug, fetch, limiter, retry, ...
 							responseBuffer.push(...util.inspect(body, { "compact": false }).split("\n"));
 						}
 
-						if (response.ok && cache && cacheHeader !== undefined && [true, "reload", "no-cache", "force-cache"].includes(cacheHeader)) {
+						if (response.ok && cache && cacheHeader !== undefined && [
+							true,
+							"reload",
+							"no-cache",
+							"force-cache"
+						].includes(cacheHeader)) {
 							cache.set(cacheKey, {
 								"body": body,
 								"status": response.status,
@@ -172,6 +199,7 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 
 	// The cache is a file, so not where there's no filesystem.
 	if (defaultOptions["debug"] && defaultOptions["cache"] && !isBrowser && !isWorkers) {
+		// eslint-disable-next-line require-atomic-updates -- Two first calls racing here each open the same file's store, and every fetcher reads whichever was assigned last.
 		defaultOptions["cache"] = new (await import(/*! @external */ "@brianjenkins94/util/store")).PersistentStore();
 	}
 
@@ -185,12 +213,14 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 		defaultOptions["limiter"].retryHandler = backoff(defaultOptions["retry"]);
 	}
 
+	// eslint-disable-next-line complexity -- Its branches are each option's default, read in one place.
 	return async function(url, query?, options = {}) {
 		if (typeof url === "string") {
 			url = new URL(url, baseUrl);
 		}
 
 		query = {
+			// eslint-disable-next-line ts/no-misused-spread -- This spread yields no entries, so a query passed in replaces the URL's own; reading them would change the requests sent.
 			...new URLSearchParams(url.search),
 			...query
 		};
@@ -219,7 +249,9 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 				...options["headers"]
 			},
 			"cache": options["cache"] ?? defaultOptions["cache"],
-			"cacheKey": options["method"] + ":" + url + (options["body"] !== undefined && !(options["body"] instanceof ReadableStream) ? ":" + await sha1(options["body"]) : ""),
+			"cacheKey": options["method"] + ":" + url + (options["body"] !== undefined && !(options["body"] instanceof ReadableStream)
+				? ":" + await sha1(options["body"])
+				: ""),
 			"debug": options["debug"] ?? defaultOptions["debug"],
 			"limiter": options["limiter"] ?? defaultOptions["limiter"],
 			"method": options["method"].toUpperCase(),
@@ -232,21 +264,55 @@ async function fetchFactory(baseUrl?, defaultOptions = {}) {
 export function withDefaults(baseUrl, defaultOptions = {}) {
 	const fido = {
 		"fetch": async (url, query?, options?) => (fido.fetch = await fetchFactory(baseUrl, defaultOptions))(url, query, options),
-		"get": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "GET" }),
-		"post": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "POST" }),
-		"put": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "PUT" }),
-		"patch": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "PATCH" }),
-		"delete": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "DELETE" }),
-		"poll": (url, query?, options?) => (fido.poll = (url, query?, options?) => (poll.bind(fido))(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { "method": "GET", ...(options ?? query) }))(url, query, options),
+		"get": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "GET"
+		}),
+		"post": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "POST"
+		}),
+		"put": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "PUT"
+		}),
+		"patch": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "PATCH"
+		}),
+		"delete": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			...(options ?? query),
+			"method": "DELETE"
+		}),
+		"poll": (url, query?, options?) => (fido.poll = (url, query?, options?) => (poll.bind(fido))(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+			? query
+			: undefined), {
+			"method": "GET",
+			...(options ?? query)
+		}))(url, query, options),
 		"limit": function(amount) {
 			if (defaultOptions["limiter"] !== false) {
-				const limiter = new Bottleneck(typeof amount === "number" ? {
-					"reservoir": amount,
-					"reservoirRefreshAmount": amount,
-					"reservoirRefreshInterval": 60_000
-				} : amount);
+				const limiter = new Bottleneck(typeof amount === "number"
+					? {
+							"reservoir": amount,
+							"reservoirRefreshAmount": amount,
+							"reservoirRefreshInterval": 60_000
+						}
+					: amount);
 
-				defaultOptions["limiter"] = defaultOptions["limiter"] instanceof Bottleneck ? defaultOptions["limiter"].chain(limiter) : limiter;
+				defaultOptions["limiter"] = defaultOptions["limiter"] instanceof Bottleneck
+					? defaultOptions["limiter"].chain(limiter)
+					: limiter;
 			}
 
 			return withDefaults(baseUrl, defaultOptions);
@@ -258,10 +324,40 @@ export function withDefaults(baseUrl, defaultOptions = {}) {
 
 export const fido = {
 	"fetch": async (url, query?, options?) => (fido.fetch = await fetchFactory())(url, query, options),
-	"get": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "GET" }),
-	"post": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "POST" }),
-	"put": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "PUT" }),
-	"patch": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "PATCH" }),
-	"delete": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { ...(options ?? query), "method": "DELETE" }),
-	"poll": (url, query?, options?) => (fido.poll = (url, query?, options?) => (poll.bind(fido))(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object") ? query : undefined), { "method": "GET", ...(options ?? query) }))(url, query, options)
+	"get": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+		? query
+		: undefined), {
+		...(options ?? query),
+		"method": "GET"
+	}),
+	"post": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+		? query
+		: undefined), {
+		...(options ?? query),
+		"method": "POST"
+	}),
+	"put": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+		? query
+		: undefined), {
+		...(options ?? query),
+		"method": "PUT"
+	}),
+	"patch": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+		? query
+		: undefined), {
+		...(options ?? query),
+		"method": "PATCH"
+	}),
+	"delete": (url, query?, options?) => fido.fetch(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+		? query
+		: undefined), {
+		...(options ?? query),
+		"method": "DELETE"
+	}),
+	"poll": (url, query?, options?) => (fido.poll = (url, query?, options?) => (poll.bind(fido))(url, options === undefined && (query && Object.values(query).every((value) => typeof value !== "object")
+		? query
+		: undefined), {
+		"method": "GET",
+		...(options ?? query)
+	}))(url, query, options)
 };

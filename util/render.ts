@@ -25,7 +25,10 @@ async function transform(root, route) {
 			"emptyOutDir": false,
 			"rollupOptions": {
 				"external": function(id, parentId, isResolved) {
-					const result = !(id.startsWith(".") || [path.join(root, route), route].includes(id));
+					const result = !(id.startsWith(".") || [
+						path.join(root, route),
+						route
+					].includes(id));
 
 					//console.log(id, result);
 					return result;
@@ -58,6 +61,7 @@ async function transform(root, route) {
 
 export async function render(template, data = {}, { useVite = false, root = undefined, route = undefined, base = "/", url = undefined, outDir = undefined, ...options } = {}) {
 	// Convert the object values to strings
+	// eslint-disable-next-line require-atomic-updates -- `data` is this call's own, so nothing else writes it while the entries are mapped.
 	data = await mapEntries(data, async function([key, value]) {
 		if (typeof value !== "function" && typeof value === "object") {
 			if (isJsxAsyncRuntimeNode(value)) {
@@ -71,11 +75,13 @@ export async function render(template, data = {}, { useVite = false, root = unde
 	});
 
 	// Convert the function values to strings
+	// eslint-disable-next-line require-atomic-updates -- `data` is this call's own, so nothing else writes it while the entries are mapped.
 	data = await mapEntries(data, async function([key, value]) {
 		if (typeof value === "function") {
 			value = ejs.render(value.toString().substring(value.toString().indexOf("{") + 1, value.toString().lastIndexOf("}")), data, { "openDelimiter": "\"<", "closeDelimiter": ">\"" }).trim();
 
 			if (useVite) {
+				// eslint-disable-next-line require-atomic-updates -- Two renders racing here import the same module, so either assignment caches the same one.
 				vite ??= await import("vite");
 
 				const routeHandler = await fs.readFile(await transform(root, route));
@@ -115,9 +121,9 @@ export async function render(template, data = {}, { useVite = false, root = unde
 
 	template = await fs.readFile(template);
 
-	while (true) {
-		let html;
+	let html;
 
+	while (html === undefined) {
 		try {
 			html = ejs.render(template, data, options);
 		} catch (error) {
@@ -127,72 +133,74 @@ export async function render(template, data = {}, { useVite = false, root = unde
 
 			const match = (/(.+) is not defined/ui.exec(message) ?? []).pop();
 
-			if (match !== undefined) {
-				data[match] = "";
-
-				continue;
+			if (match === undefined) {
+				throw error;
 			}
 
-			throw error;
+			// eslint-disable-next-line require-atomic-updates -- `data` is this call's own, so nothing else writes it between renders.
+			data[match] = "";
 		}
-
-		if (useVite && process.env["NODE_ENV"] === "production") {
-			vite ??= await import("vite");
-
-			const result = await vite.build({
-				"mode": "production",
-				"root": root,
-				"base": base,
-				"build": {
-					"emptyOutDir": false,
-					"outDir": outDir,
-					"target": "ESNext",
-					"rollupOptions": {
-						"input": "index.html"
-					},
-					"minify": false
-				},
-				"define": {
-					"import.meta.url": "location.pathname"
-				},
-				"plugins": [
-					polyfillNode(),
-					virtualFileSystem({
-						"index.html": html
-					}),
-					(function transform() {
-						let external;
-
-						return {
-							"name": "transform",
-							"enforce": "post",
-							"configResolved": async function(config) {
-								external = config.build.rollupOptions.external ?? Object.keys(JSON.parse(await fs.readFile(fs.closest(root, "package.json")))["devDependencies"] ?? {});
-							},
-							"transform": async function(code, id) {
-								if (id.endsWith(".html")) {
-									return;
-								}
-
-								const result = code.replace(new RegExp(`(?!['"])(?!['"]$).*?(?<!\\/\\* @__PURE__ \\*\\/ )\\b(${external.join("|")})\\b(?!['"])`, "gu"), function(line, match) {
-									return line.startsWith("import") ? line : line.replace(match, "/* @__PURE__ */ " + match);
-								});
-
-								return result;
-							}
-						};
-					})()
-				],
-				"publicDir": false
-			});
-
-			html = result.output.find(({ fileName }) => fileName === "index.html").source;
-		} else if (useVite) {
-			html = await (await getViteDevServer(root)).transformIndexHtml(url ?? "/", html);
-		}
-
-		return html;
 	}
+
+	if (useVite && process.env["NODE_ENV"] === "production") {
+		// eslint-disable-next-line require-atomic-updates -- Two renders racing here import the same module, so either assignment caches the same one.
+		vite ??= await import("vite");
+
+		const result = await vite.build({
+			"mode": "production",
+			"root": root,
+			"base": base,
+			"build": {
+				"emptyOutDir": false,
+				"outDir": outDir,
+				"target": "ESNext",
+				"rollupOptions": {
+					"input": "index.html"
+				},
+				"minify": false
+			},
+			"define": {
+				"import.meta.url": "location.pathname"
+			},
+			"plugins": [
+				polyfillNode(),
+				virtualFileSystem({
+					"index.html": html
+				}),
+				(function transform() {
+					let external;
+
+					return {
+						"name": "transform",
+						"enforce": "post",
+						"configResolved": async function(config) {
+							external = config.build.rollupOptions.external ?? Object.keys(JSON.parse(await fs.readFile(fs.closest(root, "package.json")))["devDependencies"] ?? {});
+						},
+						"transform": function(code, id) {
+							if (id.endsWith(".html")) {
+								return;
+							}
+
+							const result = code.replace(new RegExp(`(?!['"])(?!['"]$).*?(?<!\\/\\* @__PURE__ \\*\\/ )\\b(${external.join("|")})\\b(?!['"])`, "gu"), function(line, match) {
+								return line.startsWith("import")
+									? line
+									: line.replace(match, "/* @__PURE__ */ " + match);
+							});
+
+							return result;
+						}
+					};
+				})()
+			],
+			"publicDir": false
+		});
+
+		html = result.output.find(({ fileName }) => fileName === "index.html").source;
+	} else if (useVite) {
+		html = await (await getViteDevServer(root)).transformIndexHtml(url ?? "/", html);
+	}
+
+	return html;
 }
 
 /**
@@ -205,8 +213,14 @@ export function ejsEngine(root, outDir) {
 	return async function(filePath, options, callback) {
 		try {
 			callback(null, await render(filePath, options, options["useVite"] === true
-				? { "useVite": true, root, "base": "/", "url": options["route"], outDir }
-				: { root, "route": options["route"] }));
+				? {
+						"useVite": true,
+						"root": root,
+						"base": "/",
+						"url": options["route"],
+						"outDir": outDir
+					}
+				: { "root": root, "route": options["route"] }));
 		} catch (error) {
 			callback(error);
 		}

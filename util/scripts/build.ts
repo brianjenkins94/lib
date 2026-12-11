@@ -1,5 +1,5 @@
-import { isEntry } from "@brianjenkins94/util/env";
 import { mapAsync } from "@brianjenkins94/util/array";
+import { isEntry } from "@brianjenkins94/util/env";
 import { exec } from "@brianjenkins94/util/exec";
 import * as fs from "@brianjenkins94/util/fs";
 
@@ -43,7 +43,11 @@ export async function build(workspaces?: string[]) {
 	const packageResults = await mapAsync(packages, buildOne);
 	const restResults = await mapAsync(rest, buildOne);
 
-	return Object.fromEntries([...componentResults, ...packageResults, ...restResults]);
+	return Object.fromEntries([
+		...componentResults,
+		...packageResults,
+		...restResults
+	]);
 }
 
 if (isEntry(import.meta)) {

@@ -21,8 +21,8 @@
 import type { EntryMeta, ServeOptions } from "./index";
 import * as path from "node:path";
 import * as url from "node:url";
-import { createServer } from "@brianjenkins94/util/server";
 import { discover, getViteDevServer, resolveExport } from "@brianjenkins94/util/router/core";
+import { createServer } from "@brianjenkins94/util/server";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -50,27 +50,42 @@ export interface MountOptions {
  * Streaming (SSE) is the transport default so a tool call's response stream can carry a server→client
  * elicitation request back to the client (do NOT set enableJsonResponse).
  */
+// eslint-disable-next-line ts/no-explicit-any -- The app is Express's or util/server's, whose types share nothing to name here.
 export function mountMcp(app: any, options: MountOptions): void {
 	// One StreamableHTTP transport per MCP session. A stdio front-end (runBridge) drives one session; a
 	// browser client or a second bridging front-end initializes its own.
 	const sessions = new Map<string, StreamableHTTPServerTransport>();
 
+	// eslint-disable-next-line ts/no-explicit-any -- The request and response are Express's or util/server's, whose types share nothing to name here.
 	async function handle(request: any, response: any, body?: unknown): Promise<void> {
 		const sessionId = request.headers["mcp-session-id"] as string | undefined;
-		let transport = sessionId !== undefined ? sessions.get(sessionId) : undefined;
+		let transport = sessionId !== undefined
+			? sessions.get(sessionId)
+			: undefined;
 
 		if (transport === undefined && body !== undefined && isInitializeRequest(body)) {
 			transport = new StreamableHTTPServerTransport({
 				"sessionIdGenerator": () => crypto.randomUUID(),
-				"onsessioninitialized": (id: string) => { sessions.set(id, transport); }
+				"onsessioninitialized": (id: string) => {
+					sessions.set(id, transport);
+				}
 			});
-			transport.onclose = () => { if (transport.sessionId !== undefined) { sessions.delete(transport.sessionId); } };
+			transport.onclose = () => {
+				if (transport.sessionId !== undefined) {
+					sessions.delete(transport.sessionId);
+				}
+			};
+
 			await (await options.buildServer()).connect(transport);
 		}
 
 		if (transport === undefined) {
 			response.writeHead(400, { "Content-Type": "application/json" });
-			response.end(JSON.stringify({ "jsonrpc": "2.0", "error": { "code": -32000, "message": "No valid session" }, "id": null }));
+			response.end(JSON.stringify({
+				"jsonrpc": "2.0",
+				"error": { "code": -32000, "message": "No valid session" },
+				"id": null
+			}));
 
 			return;
 		}
@@ -80,6 +95,7 @@ export function mountMcp(app: any, options: MountOptions): void {
 		await transport.handleRequest(request, response, body);
 	}
 
+	// eslint-disable-next-line ts/no-explicit-any -- The request and response are Express's or util/server's, whose types share nothing to name here.
 	app.post("/mcp", async (request: any, response: any) => {
 		try {
 			await handle(request, response, await request.json());
@@ -89,7 +105,9 @@ export function mountMcp(app: any, options: MountOptions): void {
 		}
 	});
 	// GET = the server→client SSE stream; DELETE = explicit session teardown. Both route by session id.
+	// eslint-disable-next-line ts/no-explicit-any -- The request and response are Express's or util/server's, whose types share nothing to name here.
 	app.get("/mcp", (request: any, response: any) => handle(request, response));
+	// eslint-disable-next-line ts/no-explicit-any -- The request and response are Express's or util/server's, whose types share nothing to name here.
 	app.delete("/mcp", (request: any, response: any) => handle(request, response));
 }
 
@@ -108,35 +126,47 @@ export async function runBridge(meta: EntryMeta, options: ServeOptions): Promise
 	// live even though the session is persistent. Adding/removing a tool file, or changing its schema,
 	// needs a restart. A fresh server is built per session (the SDK binds one server per transport).
 	const buildServer = async (): Promise<McpServer> => {
-		const server = new McpServer({ "name": options.name, "version": options.version }, { "capabilities": { "logging": {} } });
+		const server = new McpServer({ "name": options.name, "version": options.version }, {
+			"capabilities": { "logging": {} }
+		});
 
 		for (const filePath of await discover(toolsDir)) {
 			const tool = await resolveExport(root, filePath, "default");
 
-			if (!isMcpTool(tool)) {
-				continue;
+			if (isMcpTool(tool)) {
+				registerResolvingTool(server, tool.name, tool.config, () => resolveExport(root, filePath, "default"));
 			}
-
-			registerResolvingTool(server, tool.name, tool.config, () => resolveExport(root, filePath, "default"));
 		}
 
 		attachLogging(server);
 		configureServerRuns(server, root);   // `.silo/runs/` at the server root — records every invocation
-		if (options.broker !== false) { configureServerBroker(server); }   // runtime net gating for tool handlers
+		if (options.broker !== false) {
+			configureServerBroker(server); // runtime net gating for tool handlers
+		}
 
 		return server;
 	};
 
 	const app = createServer();
 
-	mountMcp(app, { "buildServer": buildServer, "fixStack": (error) => vite.ssrFixStacktrace?.(error) });
+	mountMcp(app, {
+		"buildServer": buildServer,
+		"fixStack": (error) => { vite.ssrFixStacktrace?.(error); }
+	});
 
 	await new Promise<void>((resolve, reject) => {
-		const httpServer = app.listen(port, () => { resolve(); });
+		const httpServer = app.listen(port, () => {
+			resolve();
+		});
 
 		httpServer.on("error", (err: NodeJS.ErrnoException) => {
 			// Port taken → a sibling instance already serves /mcp; bridge to it.
-			if (err.code === "EADDRINUSE") { process.stderr.write(`${options.name} MCP: port ${port} in use — bridging to existing\n`); resolve(); } else { reject(err); }
+			if (err.code === "EADDRINUSE") {
+				process.stderr.write(`${options.name} MCP: port ${port} in use — bridging to existing\n`);
+				resolve();
+			} else {
+				reject(err);
+			}
 		});
 	});
 
@@ -146,14 +176,28 @@ export async function runBridge(meta: EntryMeta, options: ServeOptions): Promise
 	const httpClient = new StreamableHTTPClientTransport(new URL(`http://localhost:${port}/mcp`));
 	const stdio = new StdioServerTransport();
 
-	const warn = (label: string) => (error: unknown) => process.stderr.write(`${options.name} MCP bridge (${label}): ${error instanceof Error ? error.message : String(error)}\n`);
+	const warn = (label: string) => (error: unknown) => process.stderr.write(`${options.name} MCP bridge (${label}): ${error instanceof Error
+		? error.message
+		// eslint-disable-next-line ts/no-base-to-string -- What isn't an Error is printed as String() renders it.
+		: String(error)}\n`);
 
-	stdio.onmessage = (message) => { httpClient.send(message).catch(warn("stdin→http")); };
-	httpClient.onmessage = (message) => { stdio.send(message).catch(warn("http→stdout")); };
+	stdio.onmessage = (message) => {
+		httpClient.send(message).catch(warn("stdin→http"));
+	};
+
+	httpClient.onmessage = (message) => {
+		stdio.send(message).catch(warn("http→stdout"));
+	};
+
 	stdio.onerror = warn("stdio");
 	httpClient.onerror = warn("http");
-	stdio.onclose = () => { httpClient.close().catch(warn("close http")); };
-	httpClient.onclose = () => { stdio.close().catch(warn("close stdio")); };
+	stdio.onclose = () => {
+		httpClient.close().catch(warn("close http"));
+	};
+
+	httpClient.onclose = () => {
+		stdio.close().catch(warn("close stdio"));
+	};
 
 	await httpClient.start();
 	await stdio.start();

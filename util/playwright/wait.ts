@@ -24,10 +24,8 @@ export function waitForNavigation(page: Page, targetUrl, options = { "timeout": 
 		waitForNavigation(page, targetUrl, {
 			"timeout": 0
 		}),
-		new Promise(async function(resolve, reject) {
-			await sleep(options.timeout);
-
-			reject(new Error("Timeout!"));
+		sleep(options.timeout).then(function() {
+			throw new Error("Timeout!");
 		})
 	]);
 }
@@ -35,11 +33,7 @@ export function waitForNavigation(page: Page, targetUrl, options = { "timeout": 
 function waitForDOMContentIdle(page: Page) {
 	return page.evaluate(function() {
 		return new Promise<void>(function(resolve, reject) {
-			let timeoutId = setTimeout(function() {
-				mutationObserver.disconnect();
-
-				resolve();
-			}, 500);
+			let timeoutId;
 
 			const mutationObserver = new MutationObserver(function(mutations, observer) {
 				console.log("Mutation!");
@@ -53,6 +47,12 @@ function waitForDOMContentIdle(page: Page) {
 				}, 500);
 			});
 
+			timeoutId = setTimeout(function() {
+				mutationObserver.disconnect();
+
+				resolve();
+			}, 500);
+
 			mutationObserver.observe(document.body, { "attributes": true, "childList": true, "subtree": true });
 		});
 	});
@@ -62,7 +62,7 @@ export function waitForNetworkIdle(page: Page, options = {}) {
 	return Promise.race([
 		// Wait for network idle only fires once per page load.
 		//new Promise<void>(async function(resolve, reject) {
-		//	await page.waitForLoadState("networkidle");
+		//    await page.waitForLoadState("networkidle");
 		//}),
 		new Promise<void>(function(resolve, reject) {
 			const pending = new Set();
@@ -96,11 +96,7 @@ export function waitForNetworkIdle(page: Page, options = {}) {
 		}).then(function() {
 			return waitForDOMContentIdle(page);
 		}),
-		new Promise<void>(async function(resolve, reject) {
-			await sleep(options["timeout"] ?? 10_000);
-
-			resolve();
-		})
+		sleep(options["timeout"] ?? 10_000).then(() => undefined)
 	]);
 }
 

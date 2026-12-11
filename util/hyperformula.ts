@@ -1,12 +1,14 @@
 import { HyperFormula } from "hyperformula";
 import { CSV } from "./csv";
 
-export function columnToLetter(n) {
-	if (n < 0) {
+export function columnToLetter(column) {
+	if (column < 0) {
 		throw new Error("Number cannot be less than 0.");
 	}
 
-	return n > 26 ? columnToLetter(Math.floor((n - 1) / 26)) + columnToLetter(n % 26) : String.fromCharCode(65 + (n - 1 % 26));
+	return column > 26
+		? columnToLetter(Math.floor((column - 1) / 26)) + columnToLetter(column % 26)
+		: String.fromCharCode(65 + (column - 1 % 26));
 }
 
 export function initHyperFormula(data) {
@@ -28,6 +30,7 @@ export function initHyperFormula(data) {
 
 		const { height, width } = hfInstance.getSheetDimensions(sheetId);
 
+		// eslint-disable-next-line ts/switch-exhaustiveness-check -- Each case is a test on the range, falling through to the next, and `default` covers the rest.
 		switch (true) {
 			// `start` ends with a letter
 			// Example: A:A
@@ -52,7 +55,9 @@ export function initHyperFormula(data) {
 			// `end` starts with a digit
 			// Example: A1:1
 			case /^\d/u.test(end):
-				end = /\d+$/u.exec(start)[0] === end ? /^\D+/u.exec(start)[0] + width : columnToLetter(width) + height;
+				end = /\d+$/u.exec(start)[0] === end
+					? /^\D+/u.exec(start)[0] + width
+					: columnToLetter(width) + height;
 				break;
 			default:
 		}
@@ -67,6 +72,7 @@ export function initHyperFormula(data) {
 
 				this.range = range;
 
+				// eslint-disable-next-line ts/no-explicit-any -- A range's values are rows, or flattened to cells when it's one row or column.
 				let values = hfInstance.getRangeValues(this.range) as any[];
 
 				if (values.length === 1 || values.every((value) => value.length === 1)) {
@@ -90,6 +96,7 @@ export function initHyperFormula(data) {
 			}
 
 			public serialize() {
+				// eslint-disable-next-line ts/no-explicit-any -- A range's values are rows, or flattened to cells when it's one row or column.
 				let values = hfInstance.getRangeSerialized(this.range) as any[];
 
 				if (values.length === 1 || values.every((value) => value.length === 1)) {
@@ -106,7 +113,9 @@ export function initHyperFormula(data) {
 
 				if (Array.isArray(changes)) {
 					if (headers.every((header) => Array.isArray(header))) {
-						headers = headers.reduce((result, headers) => result.map((value, index) => (headers[index] !== undefined ? headers[index] : value)));
+						headers = headers.reduce((result, headers) => result.map((value, index) => (headers[index] !== undefined
+							? headers[index]
+							: value)));
 					}
 
 					if (changes.every((change) => !Array.isArray(change) && typeof change === "object")) {

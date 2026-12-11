@@ -9,6 +9,7 @@
  */
 import { JSONPath } from "jsonpath-plus";
 
+// eslint-disable-next-line ts/no-explicit-any -- applyOverlay takes and returns an OpenAPI document of whatever type its caller declares, and only `any` lets an interface in.
 type Json = Record<string, any>;
 
 export interface OverlayAction {
@@ -25,8 +26,8 @@ export interface Overlay {
 }
 
 interface JsonPathMatch {
-	"value": any;
-	"parent": any;
+	"value": unknown;
+	"parent": Json | unknown[];
 	"parentProperty": string;
 }
 
@@ -49,7 +50,7 @@ function find(document: Json, target: string): JsonPathMatch[] {
 }
 
 function applyUpdate(document: Json, action: OverlayAction): void {
-	const update = action.update;
+	const { update } = action;
 
 	// The root selector has no parent to reassign, so it is always a merge.
 	if (action.target === "$") {
@@ -79,7 +80,7 @@ function applyRemove(document: Json, action: OverlayAction): void {
 			return;
 		}
 
-		const { parent, parentProperty } = matches[0];
+		const [{ parent, parentProperty }] = matches;
 
 		if (parent === null || parent === undefined) {
 			return;

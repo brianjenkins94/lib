@@ -25,7 +25,9 @@ async function readCassette(file: string): Promise<Cassette | undefined> {
 	try {
 		return JSON.parse(await fs.readFile(file)) as Cassette;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") { return undefined; }
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			return undefined;
+		}
 
 		throw error;
 	}
@@ -45,10 +47,8 @@ export async function mergeCassette(file: string, observations: Observation[], o
 
 	let added = 0;
 
-	for (const observation of observations) {
-		// Never bake a failed call into a replay — a recording is only worth keeping if it succeeded.
-		if (observation.status >= 400) { continue; }
-
+	// Never bake a failed call into a replay — a recording is only worth keeping if it succeeded.
+	for (const observation of observations.filter((candidate) => candidate.status < 400)) {
 		if (options.maxBytes !== undefined && JSON.stringify(observation.responseBody).length > options.maxBytes) {
 			log.info("cassette: skipping oversized recording (using authored fallback)", {
 				"method": observation.method,
@@ -56,17 +56,19 @@ export async function mergeCassette(file: string, observations: Observation[], o
 				"kb": Math.round(JSON.stringify(observation.responseBody).length / 1024),
 				"capKb": options.maxBytes / 1024
 			});
-
-			continue;
+		} else {
+			byKey.set(observation.method + " " + observation.pathPattern, observation);
+			added += 1;
 		}
-
-		byKey.set(observation.method + " " + observation.pathPattern, observation);
-		added += 1;
 	}
 
-	let merged: Cassette = [...byKey.values()].sort((a, b) => (a.method + a.pathPattern).localeCompare(b.method + b.pathPattern));
+	let merged: Cassette = [
+		...byKey.values()
+	].sort((left, right) => (left.method + left.pathPattern).localeCompare(right.method + right.pathPattern));
 
-	if (options.scrub !== undefined) { merged = options.scrub(merged); }
+	if (options.scrub !== undefined) {
+		merged = options.scrub(merged);
+	}
 
 	await fs.mkdir(path.dirname(file), { "recursive": true });
 	await fs.writeFile(file, JSON.stringify(merged, undefined, "\t") + "\n");
@@ -78,7 +80,9 @@ export async function mergeCassette(file: string, observations: Observation[], o
 export async function scrubCassetteFile(file: string, scrub: (cassette: Cassette) => Cassette): Promise<void> {
 	const cassette = await readCassette(file);
 
-	if (cassette === undefined) { return; }
+	if (cassette === undefined) {
+		return;
+	}
 
 	return fs.writeFile(file, JSON.stringify(scrub(cassette), undefined, "\t") + "\n");
 }

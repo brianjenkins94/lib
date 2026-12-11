@@ -9,12 +9,12 @@
  * it and stay SDK-free for HTTP-only consumers, and `util/mcp` can build on it without a cycle.
  */
 
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ElicitResult } from "@modelcontextprotocol/sdk/types.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
 import * as path from "node:path";
 import * as fs from "@brianjenkins94/util/fs";
 import { shortHash } from "@brianjenkins94/util/hash";
+import { z } from "zod";
 // The broker scope leaf (zero-dep ALS) — the Vite plugin's rewritten node:fs/child_process shim reads the same
 // store to gate fs/exec, and the fetch wrap reads it for net; the gate logic (closures) is built below. Loaded only
 // when a server brokers a handler, so importing this module for its definitions (as a page does) never loads
@@ -22,11 +22,14 @@ import { shortHash } from "@brianjenkins94/util/hash";
 import type { BrokerScope } from "./broker";
 import { sinks } from "@brianjenkins94/util/logger";
 // The run ledger and the policy (util/silo) — parser-free (util/fs only), so recording/gating never pulls the analysis.
-import { type SiloPaths, siloPaths } from "@brianjenkins94/util/silo/paths";
-import { type Confidence, confidence } from "@brianjenkins94/util/silo/evidence";
+import type { Confidence } from "@brianjenkins94/util/silo/evidence";
 import type { RunScope } from "@brianjenkins94/util/silo/layout";
+import type { SiloPaths } from "@brianjenkins94/util/silo/paths";
+import type { Policy } from "@brianjenkins94/util/silo/policy";
+import { confidence } from "@brianjenkins94/util/silo/evidence";
 import { policyPath, userPolicyPath } from "@brianjenkins94/util/silo/layout";
-import { type Policy, parsePolicy, ruleFor, withRule } from "@brianjenkins94/util/silo/policy";
+import { siloPaths } from "@brianjenkins94/util/silo/paths";
+import { parsePolicy, ruleFor, withRule } from "@brianjenkins94/util/silo/policy";
 import { appendRun, gitUser, loadRuns, nodeEnvironment } from "@brianjenkins94/util/silo/runs";
 // The broker's shared decision core (BERNARD redline + JUDICIAL) — reused for runtime net + fs gating.
 import { judicial, redline } from "@brianjenkins94/util/silo/enforce/decide.mjs";
@@ -34,7 +37,14 @@ import { judicial, redline } from "@brianjenkins94/util/silo/enforce/decide.mjs"
 export interface ToolResult { "content": { "type": "text"; "text": string }[]; "isError"?: boolean }
 
 // LogRecord level → MCP logging level; anything below `info` stays local-only (still hits the default sinks).
-const TO_MCP_LEVEL: Record<string, string> = { "trace": "debug", "debug": "debug", "info": "info", "warn": "warning", "error": "error", "fatal": "critical" };
+const TO_MCP_LEVEL: Record<string, string> = {
+	"trace": "debug",
+	"debug": "debug",
+	"info": "info",
+	"warn": "warning",
+	"error": "error",
+	"fatal": "critical"
+};
 const CLIENT_LEVELS = new Set(["info", "warn", "error", "fatal"]);
 
 /**
@@ -46,12 +56,14 @@ export function attachLogging(server: McpServer): () => void {
 	let sending = false;
 
 	const sink = (record: { "level": string; "span"?: string }): void => {
-		if (sending || !CLIENT_LEVELS.has(record.level)) { return; }
+		if (sending || !CLIENT_LEVELS.has(record.level)) {
+			return;
+		}
 
 		sending = true; // guard: sendLoggingMessage must never re-enter dispatch and loop
 
 		try {
-			void Promise.resolve(server.server.sendLoggingMessage({ "level": TO_MCP_LEVEL[record.level] ?? "info", "logger": record.span, "data": record })).catch(() => {});
+			Promise.resolve(server.server.sendLoggingMessage({ "level": TO_MCP_LEVEL[record.level] ?? "info", "logger": record.span, "data": record })).catch(() => undefined);
 		} catch {}
 
 		sending = false;
@@ -62,12 +74,17 @@ export function attachLogging(server: McpServer): () => void {
 	const detach = (): void => {
 		const index = sinks.indexOf(sink);
 
-		if (index !== -1) { sinks.splice(index, 1); }
+		if (index !== -1) {
+			sinks.splice(index, 1);
+		}
 	};
 
 	const previous = server.server.onclose;
 
-	server.server.onclose = (): void => { detach(); previous?.(); };
+	server.server.onclose = (): void => {
+		detach();
+		previous?.();
+	};
 
 	return detach;
 }
@@ -119,6 +136,7 @@ export interface ToolContext {
 export interface McpTool {
 	"name": string;
 	"config": { "title"?: string; "description": string; "inputSchema": Record<string, unknown> };
+	// eslint-disable-next-line ts/no-explicit-any -- A tool's args are shaped by its own input schema, and `unknown` would refuse every handler that names them.
 	"handler": (args: any, context: ToolContext) => ToolResult | Promise<ToolResult>;
 }
 
@@ -129,16 +147,34 @@ export function defineTool(tool: McpTool): McpTool {
 
 /** Wrap a value (or a promise of one) as a successful JSON tool result. */
 export async function ok(value: unknown): Promise<ToolResult> {
-	return { "content": [{ "type": "text", "text": JSON.stringify(await value, undefined, 2) }] };
+	return {
+		"content": [
+			{
+				"type": "text",
+				"text": JSON.stringify(await value, undefined, 2)
+			}
+		]
+	};
 }
 
 export function fail(message: string): ToolResult {
-	return { "content": [{ "type": "text", "text": message }], "isError": true };
+	return {
+		"content": [
+			{ "type": "text", "text": message }
+		],
+		"isError": true
+	};
 }
 
 /** A tool file default-exports one tool or an array of them (admin's uniform GETs are a table). */
 export function toolsFromDefault(value: McpTool | McpTool[] | undefined): McpTool[] {
-	return Array.isArray(value) ? value : value ? [value] : [];
+	if (Array.isArray(value)) {
+		return value;
+	}
+
+	return value
+		? [value]
+		: [];
 }
 
 /** True if a value looks like an McpTool (a callable handler + a config) — used to tell a tool's default
@@ -175,13 +211,15 @@ class ConfirmationRequired extends Error {
  */
 function confirmationResult(error: ConfirmationRequired): ToolResult {
 	return {
-		"content": [{
-			"type": "text",
-			"text": `⚠️ CONFIRMATION REQUIRED — nothing was executed.\n\n${error.prompt}\n\n`
-				+ "Show this to the user verbatim. If — and only if — they approve, re-invoke this tool with the "
-				+ `IDENTICAL arguments plus:\n  "_approved": ${JSON.stringify([...error.approved, error.key])}\n`
-				+ "If they decline, do not re-invoke."
-		}]
+		"content": [
+			{
+				"type": "text",
+				"text": `⚠️ CONFIRMATION REQUIRED — nothing was executed.\n\n${error.prompt}\n\n`
+					+ "Show this to the user verbatim. If — and only if — they approve, re-invoke this tool with the "
+					+ `IDENTICAL arguments plus:\n  "_approved": ${JSON.stringify([...error.approved, error.key])}\n`
+					+ "If they decline, do not re-invoke."
+			}
+		]
 	};
 }
 
@@ -200,7 +238,12 @@ const serverRuns = new WeakMap<McpServer, { "user": string; "scope": RunScope }>
  *  serve paths. */
 export function configureServerRuns(server: McpServer, root: string, options: { "share"?: boolean } = {}): void {
 	serverPaths.set(server, siloPaths(root));
-	serverRuns.set(server, { "user": gitUser(root) ?? "local", "scope": options.share === true ? "shared" : "local" });
+	serverRuns.set(server, {
+		"user": gitUser(root) ?? "local",
+		"scope": options.share === true
+			? "shared"
+			: "local"
+	});
 }
 
 /** A tool's content hash — config + handler source — so its confidence decays when the tool definition changes. */
@@ -215,7 +258,9 @@ const toolEntry = (name: string): string => "tool:" + name;
 function confidenceForTool(server: McpServer, name: string, sha: string): Confidence | undefined {
 	const paths = serverPaths.get(server);
 
-	return paths === undefined ? undefined : confidence(loadRuns(paths), toolEntry(name), sha);
+	return paths === undefined
+		? undefined
+		: confidence(loadRuns(paths), toolEntry(name), sha);
 }
 
 /** Append a run to the ledger — best-effort, so a ledger write never affects the tool's result. */
@@ -224,9 +269,11 @@ function recordToolRun(server: McpServer, name: string, sha: string, startedAt: 
 
 	const runs = serverRuns.get(server);
 
-	if (paths === undefined || runs === undefined) { return; }
+	if (paths === undefined || runs === undefined) {
+		return;
+	}
 
-	void appendRun(paths, {
+	appendRun(paths, {
 		"type": "run",
 		"id": crypto.randomUUID(),
 		"title": name,
@@ -238,7 +285,7 @@ function recordToolRun(server: McpServer, name: string, sha: string, startedAt: 
 		"user": runs.user,
 		"environment": nodeEnvironment(),
 		"files": { [toolEntry(name)]: sha }
-	}, runs.scope).catch(() => {});
+	}, runs.scope).catch(() => undefined);
 }
 
 // ── Runtime capability broker. During a brokered tool handler, node-side `fetch` (net) and every `util/fs`
@@ -272,28 +319,52 @@ export function configureServerBroker(server: McpServer): void {
  */
 function makeGates(name: string, paths: SiloPaths | undefined, approved: string[]): Pick<BrokerScope, "gateFs" | "gateNet"> {
 	const requireApproval = (message: string, key: string): void => {
-		if (!approved.includes(key)) { throw new ConfirmationRequired(message, key, approved); }
+		if (!approved.includes(key)) {
+			throw new ConfirmationRequired(message, key, approved);
+		}
 	};
+
 	// What a fine scope (`net:<host>`, `fs:read:/path`, `exec:<command>`) is, as a rule names it, and the tool making it.
 	const callOf = (capScope: string): { "capability": string; "resource": string } => {
 		const [kind = "", ...rest] = capScope.split(":");
 
-		return kind === "fs" ? { "capability": `fs:${rest[0] ?? "read"}`, "resource": rest.slice(1).join(":") } : { "capability": kind, "resource": rest.join(":") };
+		return kind === "fs"
+			? {
+					"capability": `fs:${rest[0] ?? "read"}`,
+					"resource": rest.slice(1).join(":")
+				}
+			: {
+					"capability": kind,
+					"resource": rest.join(":")
+				};
 	};
+
 	const about = { "program": `tool:${name}` };
-	const user = (): string => (paths === undefined ? "local" : gitUser(paths.root) ?? "local");
-	const read = (file: string): Policy => parsePolicy(fs.existsSync(file) ? fs.readFileSync(file) : "");
+	const user = (): string => (paths === undefined
+		? "local"
+		: gitUser(paths.root) ?? "local");
+	const read = (file: string): Policy => parsePolicy(fs.existsSync(file)
+		? fs.readFileSync(file)
+		: "");
 	// The person's rules first, then the contract's: the first deciding one decides.
 	const policyDecides = (capScope: string): string | undefined => {
-		if (paths === undefined) { return undefined; }
+		if (paths === undefined) {
+			return undefined;
+		}
 
 		const { capability, resource } = callOf(capScope);
-		const rules = [userPolicyPath(user()), policyPath()].flatMap((layout) => read(path.join(paths.root, layout)).rules);
+		const rules = [
+			userPolicyPath(user()),
+			policyPath()
+		].flatMap((layout) => read(path.join(paths.root, layout)).rules);
 
-		return ruleFor({ "version": 1, rules }, { ...about, "capability": capability, "resource": resource }, ["allow", "deny", "skip"])?.then.find(({ action_id }) => ["allow", "deny", "skip"].includes(action_id))?.action_id;
+		return ruleFor({ "version": 1, "rules": rules }, { ...about, "capability": capability, "resource": resource }, ["allow", "deny", "skip"])?.then.find((step) => ["allow", "deny", "skip"].includes(step.action_id))?.action_id;
 	};
+
 	const persist = (capScope: string): void => {
-		if (paths === undefined) { return; }
+		if (paths === undefined) {
+			return;
+		}
 
 		try {
 			const { capability, resource } = callOf(capScope);
@@ -303,6 +374,7 @@ function makeGates(name: string, paths: SiloPaths | undefined, approved: string[
 			fs.writeFileSync(file, JSON.stringify(withRule(read(file), capability, resource, "allow", new Date().toISOString(), about), null, "\t") + "\n");
 		} catch {}
 	};
+
 	const decide = (capScope: string, message: string, request: object): void => {
 		// (the redline first: nothing granted outranks it)
 		if (redline(capScope)) {
@@ -313,29 +385,62 @@ function makeGates(name: string, paths: SiloPaths | undefined, approved: string[
 
 		const ruled = policyDecides(capScope);
 
-		if (ruled === "allow") { return; }
-		if (ruled === "deny" || ruled === "skip") { throw new Error(`[broker] DENIED ${capScope} — by the policy`); }
+		if (ruled === "allow") {
+			return;
+		}
+
+		if (ruled === "deny" || ruled === "skip") {
+			throw new Error(`[broker] DENIED ${capScope} — by the policy`);
+		}
 
 		const verdict = judicial(request);
 
-		if (verdict?.behavior === "deny") { throw new Error(`[broker] DENIED ${capScope} — JUDICIAL: ${verdict.message ?? "deny"}`); }
-		if (verdict?.behavior !== "allow") { requireApproval(message, `${name}:${capScope}`); }
+		if (verdict?.behavior === "deny") {
+			throw new Error(`[broker] DENIED ${capScope} — JUDICIAL: ${verdict.message ?? "deny"}`);
+		}
+
+		if (verdict?.behavior !== "allow") {
+			requireApproval(message, `${name}:${capScope}`);
+		}
 
 		persist(capScope);
 	};
 
 	return {
-		"gateNet": async (host: string): Promise<void> => { decide(`net:${host}`, `Allow tool "${name}" to make a network request to net:${host}?`, { "kind": "net", "scope": `net:${host}`, "host": host, "tool": name }); },
+		// eslint-disable-next-line ts/require-await -- BrokerScope's gateNet returns a Promise, and a refusal from decide becomes its rejection.
+		"gateNet": async (host: string): Promise<void> => {
+			decide(`net:${host}`, `Allow tool "${name}" to make a network request to net:${host}?`, {
+				"kind": "net",
+				"scope": `net:${host}`,
+				"host": host,
+				"tool": name
+			});
+		},
 		"gateFs": (op: "read" | "write", target: string): void => {
 			const abs = path.resolve(target);
 
 			// In-tree: a path under the server's own root (its `.silo/`, logs, tools) is routine — the server's
 			// own infrastructure runs inside the handler's ALS scope too, and must not be gated.
-			if (paths !== undefined && (abs === paths.root || abs.startsWith(paths.root + path.sep))) { return; }
+			if (paths !== undefined && (abs === paths.root || abs.startsWith(paths.root + path.sep))) {
+				return;
+			}
 
-			decide(`fs:${op}:${abs}`, `Allow tool "${name}" to ${op} ${abs}?`, { "kind": "fs", "op": op, "scope": `fs:${op}:${abs}`, "path": abs, "tool": name });
+			decide(`fs:${op}:${abs}`, `Allow tool "${name}" to ${op} ${abs}?`, {
+				"kind": "fs",
+				"op": op,
+				"scope": `fs:${op}:${abs}`,
+				"path": abs,
+				"tool": name
+			});
 		},
-		"gateExec": (command: string): void => { decide(`exec:${command}`, `Allow tool "${name}" to run \`${command}\`?`, { "kind": "exec", "scope": `exec:${command}`, "command": command, "tool": name }); }
+		"gateExec": (command: string): void => {
+			decide(`exec:${command}`, `Allow tool "${name}" to run \`${command}\`?`, {
+				"kind": "exec",
+				"scope": `exec:${command}`,
+				"command": command,
+				"tool": name
+			});
+		}
 	};
 }
 
@@ -344,16 +449,25 @@ function makeGates(name: string, paths: SiloPaths | undefined, approved: string[
 function installBroker(): void {
 	const realFetch = globalThis.fetch;
 
-	if (typeof realFetch !== "function") { return; }
+	if (typeof realFetch !== "function") {
+		return;
+	}
 
+	// eslint-disable-next-line ts/no-explicit-any -- It takes whatever fetch is called with, and reads `.url` from a Request or anything like one.
 	globalThis.fetch = async function(this: unknown, input: any, init?: any) {
 		const gateNet = (await import("./broker.js")).brokerStore.getStore()?.gateNet;
 
-		if (gateNet === undefined) { return realFetch.call(this, input, init); }
+		if (gateNet === undefined) {
+			return realFetch.call(this, input, init);
+		}
 
 		let host = "*";
 
-		try { host = new URL(typeof input === "string" ? input : (input?.url ?? String(input))).host || "*"; } catch {}
+		try {
+			host = new URL(typeof input === "string"
+				? input
+				: (input?.url ?? String(input))).host || "*";
+		} catch {}
 
 		await gateNet(host);
 
@@ -369,9 +483,14 @@ function installBroker(): void {
  * real invocation (success or failure — NOT an MRTR confirmation gate) is appended to the run ledger.
  */
 export function makeToolCallback(server: McpServer, name: string, resolve: () => McpTool | undefined | Promise<McpTool | undefined>) {
+	// eslint-disable-next-line ts/no-explicit-any -- The SDK types args by each tool's schema and extra by its request, and this one callback serves every tool.
 	return async (args: any, extra: any): Promise<ToolResult> => {
-		const approved: string[] = Array.isArray(args?._approved) ? args._approved : [];
-		const toolArgs = { ...(args ?? {}) };
+		const approved: string[] = Array.isArray(args?._approved)
+			? args._approved
+			: [];
+		const toolArgs = {
+			...(args ?? {})
+		};
 
 		delete toolArgs._approved;
 
@@ -380,7 +499,9 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 		try {
 			candidate = await resolve();
 		} catch (error) {
-			return fail(`${name} failed to load: ${error instanceof Error ? error.message : String(error)}`);
+			return fail(`${name} failed to load: ${error instanceof Error
+				? error.message
+				: String(error)}`);
 		}
 
 		if (candidate === undefined) {
@@ -397,11 +518,13 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			// Raw elicitation — still used by tools that request structured input (e.g. admin_review_discoveries).
 			// NOTE: agent-driven calls auto-decline in some clients (incl. Claude Code); prefer `confirm` (MRTR).
 			"elicit": (params) => server.server.elicitInput(
+				// eslint-disable-next-line ts/no-explicit-any -- The SDK's requestedSchema type is narrower than the JSON Schema a tool passes.
 				{ "message": params.message, "requestedSchema": (params.requestedSchema ?? CONFIRM_SCHEMA) as any },
 				{ "relatedRequestId": extra.requestId }
 			),
 			// MRTR yes/no gate: true only if this prompt's key was already approved, else throw → re-invoke result.
 			// key defaults to the message; a tool with a dynamic prompt passes a stable key so it stays matchable.
+			// eslint-disable-next-line ts/require-await -- ToolContext's confirm returns a Promise, and a missing approval becomes its rejection.
 			"confirm": async (message, key = message) => {
 				if (approved.includes(key)) {
 					return true;
@@ -412,11 +535,23 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			"addTool": (tool: McpTool) => { registerTool(server, tool); },
 			"updateTool": (tool: McpTool) => { updateTool(server, tool); },
 			"progress": (progress, total) => {
-				const token = (extra as any)._meta?.progressToken;
+				const token = (extra)._meta?.progressToken;
 
-				if (token === undefined) { return; }
+				if (token === undefined) {
+					return;
+				}
 
-				void (extra as any).sendNotification?.({ "method": "notifications/progress", "params": { "progressToken": token, "progress": progress, ...(total !== undefined ? { "total": total } : {}) } });
+				// eslint-disable-next-line no-void -- Progress is fire-and-forget: the tool goes on without waiting for the client to get it.
+				void (extra).sendNotification?.({
+					"method": "notifications/progress",
+					"params": {
+						"progressToken": token,
+						"progress": progress,
+						...(total !== undefined
+							? { "total": total }
+							: {})
+					}
+				});
 			},
 			// This tool's trust confidence from the server's run ledger (churn-decayed; undefined if none kept).
 			"confidence": () => confidenceForTool(server, name, sha)
@@ -426,7 +561,10 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			const runHandler = () => resolved.handler(toolArgs, context);
 			// A brokered server gates the handler's node-side net + fs calls inside a broker scope; others run bare.
 			const result = brokeredServers.has(server)
-				? await (await import("./broker.js")).brokerStore.run({ "name": name, ...makeGates(name, serverPaths.get(server), approved) }, runHandler)
+				? await (await import("./broker.js")).brokerStore.run({
+						"name": name,
+						...makeGates(name, serverPaths.get(server), approved)
+					}, runHandler)
 				: await runHandler();
 
 			recordToolRun(server, name, sha, startedAt, result.isError ? 1 : 0);
@@ -439,7 +577,9 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 
 			recordToolRun(server, name, sha, startedAt, 1);
 
-			return fail(`${name} failed: ${error instanceof Error ? error.message : String(error)}`);
+			return fail(`${name} failed: ${error instanceof Error
+				? error.message
+				: String(error)}`);
 		}
 	};
 }
@@ -469,7 +609,11 @@ function registryFor(server: McpServer): Map<string, ToolHandle> {
 
 /** Register a tool whose live definition comes from `resolve` (fixed for stdio, hot-reloaded for the bridge). */
 export function registerResolvingTool(server: McpServer, name: string, config: McpTool["config"], resolve: () => McpTool | undefined | Promise<McpTool | undefined>): void {
-	const inputSchema = { ...(config.inputSchema ?? {}), "_approved": APPROVED_FIELD };
+	const inputSchema = {
+		...(config.inputSchema ?? {}),
+		"_approved": APPROVED_FIELD
+	};
+	// eslint-disable-next-line ts/no-explicit-any -- The SDK types a tool's config by its zod shape, which a tool's plain inputSchema record isn't.
 	const registered = server.registerTool(name, { ...config, "inputSchema": inputSchema } as any, makeToolCallback(server, name, resolve));
 
 	registryFor(server).set(name, registered);
@@ -498,7 +642,10 @@ export function updateTool(server: McpServer, tool: McpTool): void {
 	existing.update({
 		"title": tool.config.title,
 		"description": tool.config.description,
-		"paramsSchema": { ...(tool.config.inputSchema ?? {}), "_approved": APPROVED_FIELD },
+		"paramsSchema": {
+			...(tool.config.inputSchema ?? {}),
+			"_approved": APPROVED_FIELD
+		},
 		"callback": makeToolCallback(server, tool.name, () => tool)
 	});
 }
@@ -521,5 +668,7 @@ export function removeTool(server: McpServer, name: string): boolean {
 
 /** The names of the tools registered on `server` through this module (registerTool / updateTool). */
 export function toolNames(server: McpServer): string[] {
-	return [...registryFor(server).keys()];
+	return [
+		...registryFor(server).keys()
+	];
 }

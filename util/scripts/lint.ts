@@ -15,7 +15,10 @@ import { ESLint } from "eslint";
  * from util's dependencies regardless of the consumer's node_modules layout.
  */
 export async function lint({ fix = false, patterns = ["."] }: { "fix"?: boolean; "patterns"?: string[] } = {}) {
-	const eslint = new ESLint({ "cwd": process.cwd(), "fix": fix });
+	const eslint = new ESLint({
+		"cwd": process.cwd(),
+		"fix": fix
+	});
 
 	const results = await eslint.lintFiles(patterns);
 
@@ -30,19 +33,29 @@ export async function lint({ fix = false, patterns = ["."] }: { "fix"?: boolean;
 	// end (which can eat the stylish tail, and with it the errors, entirely). Silent when there are no errors.
 	const errors = results.flatMap((result) => result.messages
 		.filter((message) => message.severity === 2)
-		.map((message) => ({ "file": result.filePath, "line": message.line ?? 0, "column": message.column ?? 0, "message": message.message, "ruleId": message.ruleId ?? "parse-error" })));
+		.map((message) => ({
+			"file": result.filePath,
+			"line": message.line ?? 0,
+			"column": message.column ?? 0,
+			"message": message.message,
+			"ruleId": message.ruleId ?? "parse-error"
+		})));
 
 	if (errors.length > 0) {
 		const lines = errors.map((error) => `  ${path.relative(process.cwd(), error.file) || error.file}:${error.line}:${error.column}  ${error.message}  ${error.ruleId}`);
 
-		process.stdout.write(`✖ ${errors.length} error${errors.length === 1 ? "" : "s"} (only errors fail the build; warnings do not):\n${lines.join("\n")}\n\n`);
+		process.stdout.write(`✖ ${errors.length} error${errors.length === 1
+			? ""
+			: "s"} (only errors fail the build; warnings do not):\n${lines.join("\n")}\n\n`);
 	}
 
 	const formatter = await eslint.loadFormatter("stylish");
 	const output = await formatter.format(results);
 
 	if (output !== "") {
-		process.stdout.write(output.endsWith("\n") ? output : output + "\n");
+		process.stdout.write(output.endsWith("\n")
+			? output
+			: output + "\n");
 	}
 
 	return results.reduce((total, result) => total + result.errorCount, 0);
@@ -54,8 +67,19 @@ export async function lint({ fix = false, patterns = ["."] }: { "fix"?: boolean;
 // `process.exitCode`, which `run()` (default `exit: true`) turns into the process's exit status.
 if (isEntry(import.meta)) {
 	const config = juvy({
-		"fix": { "format": Boolean, "default": false, "env": false, "doc": "Write eslint's auto-fixes back to disk." },
-		"patterns": { "format": Array, "default": ["."], "positional": "rest", "env": false, "doc": "Files/globs to lint (default: the cwd)." }
+		"fix": {
+			"format": Boolean,
+			"default": false,
+			"env": false,
+			"doc": "Write eslint's auto-fixes back to disk."
+		},
+		"patterns": {
+			"format": Array,
+			"default": ["."],
+			"positional": "rest",
+			"env": false,
+			"doc": "Files/globs to lint (default: the cwd)."
+		}
 	});
 
 	await run(command({
@@ -63,7 +87,12 @@ if (isEntry(import.meta)) {
 		"description": "Lint the cwd (or the given patterns) with util's shared eslint preset.",
 		"config": config,
 		"handler": async (cfg) => {
-			process.exitCode = (await lint({ "fix": cfg.get("fix"), "patterns": cfg.get("patterns") })) > 0 ? 1 : 0;
+			process.exitCode = (await lint({
+				"fix": cfg.get("fix"),
+				"patterns": cfg.get("patterns")
+			})) > 0
+				? 1
+				: 0;
 		}
 	}));
 }

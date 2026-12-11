@@ -6,7 +6,9 @@ export function querySelector(page: FrameLocator | Page) {
 
 		const results = page.locator("css=" + selectors.join(", "));
 
-		return (await results.count() > 0) ? results.first().elementHandle() : null;
+		return (await results.count() > 0)
+			? results.first().elementHandle()
+			: null;
 	};
 }
 
@@ -15,7 +17,7 @@ async function toArray(page, results, options = {}): Promise<ElementHandle[]> {
 
 	const elements = [];
 
-	for (let n = 0, result = results.nth(n); n < await results.count(); n++, result = results.nth(n)) {
+	for (let index = 0, result = results.nth(index); index < await results.count(); index++, result = results.nth(index)) {
 		const element = await result.elementHandle();
 
 		if (options["depth"] >= 0) {
@@ -40,7 +42,7 @@ export function querySelectorAll(page: FrameLocator | Page) {
 	return function(...selectors: string[]) {
 		selectors = selectors.flat(Infinity);
 
-		let n = 0;
+		let index = 0;
 		let x = 0;
 
 		return {
@@ -55,16 +57,18 @@ export function querySelectorAll(page: FrameLocator | Page) {
 						try {
 							const results = page.locator("css=" + selector);
 
-							if (n < await results.count()) {
-								elementHandle = await results.nth(n).elementHandle();
+							const count = await results.count();
 
-								n += 1;
+							if (index < count) {
+								elementHandle = await results.nth(index).elementHandle();
+
+								index += 1;
 							} else if (x < (selectors.length - 1)) {
-								n = 0;
+								index = 0;
 
 								x += 1;
 
-								return next();
+								return await next();
 							}
 						} catch (error) { }
 

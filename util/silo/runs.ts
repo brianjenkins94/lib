@@ -29,14 +29,21 @@ export function loadRuns(paths: SiloPaths): RunEnvelope[] {
 /** Append one run's envelope to its user's file, shared or kept local (creating `.silo/` if needed). */
 export async function appendRun(paths: SiloPaths, envelope: RunEnvelope, scope: RunScope = "shared"): Promise<void> {
 	await ensureSiloDir(paths);
-	await fs.mkdir(scope === "local" ? paths.localRuns : paths.runs, { "recursive": true });
+	await fs.mkdir(scope === "local"
+		? paths.localRuns
+		: paths.runs, { "recursive": true });
 	await fs.appendFile(path.join(paths.root, runsPath(envelope.user, scope)), envelopeLine(envelope));
 }
 
 /** What this Node process runs on: Node's major version, the OS family, its cores and memory, and the machine's name
  *  (`SILO_MACHINE`, else `default` — a name its user chose, never a fingerprint). */
 export function nodeEnvironment(): Environment {
-	const family: Record<string, string> = { "darwin": "macos", "win32": "windows", "linux": "linux", "android": "android" };
+	const family: Record<string, string> = {
+		"darwin": "macos",
+		"win32": "windows",
+		"linux": "linux",
+		"android": "android"
+	};
 
 	return {
 		"runtime": "node",
@@ -51,11 +58,18 @@ export function nodeEnvironment(): Environment {
 /** Who runs things in `root`, as git knows them (`userSlug`): the repo's own config first, then the user's global one. */
 export function gitUser(root: string): string | undefined {
 	const repo = fs.closest(root, (directory) => fs.existsSync(path.join(directory, ".git")));
-	const configs = [repo === undefined ? undefined : path.join(repo, ".git", "config"), path.join(os.homedir(), ".gitconfig")];
+	const configs = [
+		repo === undefined
+			? undefined
+			: path.join(repo, ".git", "config"),
+		path.join(os.homedir(), ".gitconfig")
+	];
 
 	for (const config of configs) {
 		try {
-			const user = config === undefined ? undefined : userSlug(fs.readFileSync(config));
+			const user = config === undefined
+				? undefined
+				: userSlug(fs.readFileSync(config));
 
 			if (user !== undefined) {
 				return user;
@@ -67,46 +81,59 @@ export function gitUser(root: string): string | undefined {
 }
 
 if (isEntry(import.meta)) {
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 
-		const root = await fs.mkdtemp(path.join(fs.tmpdir(), "silo-runs-"));
-		const paths = siloPaths(root);
-		const run = (id: string, user: string): RunEnvelope => ({ "type": "run", "id": id, "title": "fetch_page", "entry": "tool:fetch_page", "cwd": "", "startedAt": "2026-10-12T00:00:00.000Z", "endedAt": "2026-10-12T00:00:01.000Z", "exit": 0, "user": user, "environment": nodeEnvironment(), "files": { "tool:fetch_page": "abc123" } });
+	const root = await fs.mkdtemp(path.join(fs.tmpdir(), "silo-runs-"));
+	const paths = siloPaths(root);
+	const run = (id: string, user: string): RunEnvelope => ({
+		"type": "run",
+		"id": id,
+		"title": "fetch_page",
+		"entry": "tool:fetch_page",
+		"cwd": "",
+		"startedAt": "2026-10-12T00:00:00.000Z",
+		"endedAt": "2026-10-12T00:00:01.000Z",
+		"exit": 0,
+		"user": user,
+		"environment": nodeEnvironment(),
+		"files": { "tool:fetch_page": "abc123" }
+	});
 
-		try {
-			// Nothing yet: no ledger.
-			assert.deepEqual(loadRuns(paths), []);
+	try {
+		// Nothing yet: no ledger.
+		assert.deepEqual(loadRuns(paths), []);
 
-			// Each user's shared runs go to their own file (collaborators never write the same one); reading takes every user's.
-			await appendRun(paths, run("a", "ada"));
-			await appendRun(paths, run("b", "ada"));
-			await appendRun(paths, run("c", "grace"));
-			assert.deepEqual(fs.readdirSync(paths.runs).toSorted(), ["ada.jsonl", "grace.jsonl"]);
+		// Each user's shared runs go to their own file (collaborators never write the same one); reading takes every user's.
+		await appendRun(paths, run("a", "ada"));
+		await appendRun(paths, run("b", "ada"));
+		await appendRun(paths, run("c", "grace"));
+		assert.deepEqual(fs.readdirSync(paths.runs).toSorted(), ["ada.jsonl", "grace.jsonl"]);
 
-			// A run kept local goes under local/ — out of git, so no collaborator sees it — and this machine still reads it.
-			await appendRun(paths, run("d", "ada"), "local");
-			assert.deepEqual(fs.readdirSync(paths.localRuns), ["ada.jsonl"]);
-			assert.deepEqual(loadRuns(paths).map((each) => each.id).toSorted(), ["a", "b", "c", "d"]);
-			assert.deepEqual(loadRuns({ ...paths, "localRuns": path.join(root, "elsewhere") }).map((each) => each.id).toSorted(), ["a", "b", "c"], "a collaborator's clone has only the shared runs");
+		// A run kept local goes under local/ — out of git, so no collaborator sees it — and this machine still reads it.
+		await appendRun(paths, run("d", "ada"), "local");
+		assert.deepEqual(fs.readdirSync(paths.localRuns), ["ada.jsonl"]);
+		assert.deepEqual(loadRuns(paths).map((each) => each.id).toSorted(), ["a", "b", "c", "d"]);
+		assert.deepEqual(loadRuns({
+			...paths,
+			"localRuns": path.join(root, "elsewhere")
+		}).map((each) => each.id).toSorted(), ["a", "b", "c"], "a collaborator's clone has only the shared runs");
 
-			// `.silo/` is seeded as the editor seeds it: `/local/` ignored, JSONL merged by line.
-			assert.ok(fs.readFileSync(path.join(paths.siloDir, ".gitignore")).split("\n").includes("/local/"));
-			assert.equal(fs.readFileSync(path.join(paths.siloDir, ".gitattributes")), "*.jsonl merge=union\n");
+		// `.silo/` is seeded as the editor seeds it: `/local/` ignored, JSONL merged by line.
+		assert.ok(fs.readFileSync(path.join(paths.siloDir, ".gitignore")).split("\n").includes("/local/"));
+		assert.equal(fs.readFileSync(path.join(paths.siloDir, ".gitattributes")), "*.jsonl merge=union\n");
 
-			// A Node process's environment: its class, never a fingerprint.
-			const environment = nodeEnvironment();
+		// A Node process's environment: its class, never a fingerprint.
+		const environment = nodeEnvironment();
 
-			assert.equal(environment.runtime, "node");
-			assert.match(environment.engine, /^node-\d+$/u);
-			assert.equal(environment.name, process.env["SILO_MACHINE"] ?? "default");
+		assert.equal(environment.runtime, "node");
+		assert.match(environment.engine, /^node-\d+$/u);
+		assert.equal(environment.name, process.env["SILO_MACHINE"] ?? "default");
 
-			// Who runs things: the repo's own git config first.
-			await fs.mkdir(path.join(root, ".git"), { "recursive": true });
-			fs.writeFileSync(path.join(root, ".git", "config"), "[core]\n\tbare = false\n[user]\n\tname = Ada Lovelace\n\temail = ada.l@example.com\n");
-			assert.equal(gitUser(root), "ada.l");
-		} finally {
-			await fs.rm(root, { "recursive": true, "force": true });
-		}
-	})();
+		// Who runs things: the repo's own git config first.
+		await fs.mkdir(path.join(root, ".git"), { "recursive": true });
+		fs.writeFileSync(path.join(root, ".git", "config"), "[core]\n\tbare = false\n[user]\n\tname = Ada Lovelace\n\temail = ada.l@example.com\n");
+		assert.equal(gitUser(root), "ada.l");
+	} finally {
+		await fs.rm(root, { "recursive": true, "force": true });
+	}
 }

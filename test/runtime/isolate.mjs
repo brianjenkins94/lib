@@ -13,7 +13,9 @@ registerHooks({
 		const parentURL = context.parentURL ?? "";
 
 		if (result.url.startsWith(root) && parentURL.startsWith(util) && !parentURL.includes("/node_modules/")) {
-			const packageName = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+			const packageName = specifier.split("/").slice(0, specifier.startsWith("@")
+				? 2
+				: 1).join("/");
 			const message = `Cannot find package '${packageName}' imported from ${parentURL} (only the repo root's node_modules has it)`;
 			// Node prints the line that constructed the error above the message, and node.ts takes the first '…' on
 			// stderr as the package name — so that line must not contain one.

@@ -16,10 +16,17 @@ import { baselinePath, GITATTRIBUTES, GITIGNORE, LOCAL_DIR, runsPath, withLines 
  *  exists yet, choose where to init: nearest workspace root (package.json `workspaces` / pnpm-workspace.yaml),
  *  else nearest package.json, else `start`. */
 export function findRoot(start: string): string {
-	const has = (name: string) => (d: string) => fs.existsSync(path.join(d, name));
-	const isWorkspaceRoot = (d: string) => {
-		if (fs.existsSync(path.join(d, "pnpm-workspace.yaml"))) { return true; }
-		try { return Boolean(JSON.parse(fs.readFileSync(path.join(d, "package.json"))).workspaces); } catch { return false; }
+	const has = (name: string) => (directory: string) => fs.existsSync(path.join(directory, name));
+	const isWorkspaceRoot = (directory: string) => {
+		if (fs.existsSync(path.join(directory, "pnpm-workspace.yaml"))) {
+			return true;
+		}
+
+		try {
+			return Boolean(JSON.parse(fs.readFileSync(path.join(directory, "package.json"))).workspaces);
+		} catch {
+			return false;
+		}
 	};
 
 	return fs.closest(start, has(".silo")) ?? fs.closest(start, isWorkspaceRoot) ?? fs.closest(start, has("package.json")) ?? start;
@@ -53,9 +60,14 @@ export async function ensureSiloDir(paths: SiloPaths): Promise<void> {
 
 	await fs.mkdir(path.join(paths.root, ...LOCAL_DIR.split("/")), { "recursive": true });
 
-	for (const [name, wanted] of [[".gitignore", GITIGNORE], [".gitattributes", GITATTRIBUTES]] as const) {
+	for (const [name, wanted] of [
+		[".gitignore", GITIGNORE],
+		[".gitattributes", GITATTRIBUTES]
+	] as const) {
 		const file = path.join(paths.siloDir, name);
-		const updated = withLines(fs.existsSync(file) ? fs.readFileSync(file) : "", wanted);
+		const updated = withLines(fs.existsSync(file)
+			? fs.readFileSync(file)
+			: "", wanted);
 
 		if (updated !== undefined) {
 			fs.writeFileSync(file, updated);

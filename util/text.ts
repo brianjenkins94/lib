@@ -1,6 +1,8 @@
 export function camelCaseToTitleCase(string) {
 	return string.replace(/(^[a-z])|([A-Z])/gu, function(match) {
-		return /[a-z]/u.test(match) ? match.toUpperCase() : " " + match;
+		return /[a-z]/u.test(match)
+			? match.toUpperCase()
+			: " " + match;
 	});
 }
 
@@ -23,11 +25,17 @@ export function titleCaseToKebabCase(string) {
 }
 
 export function escapeHtml(value: string): string {
-	return value.replace(/[&<>"']/gu, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[character] ?? character));
+	return value.replace(/[&<>"']/gu, (character) => ({
+		"&": "&amp;",
+		"<": "&lt;",
+		">": "&gt;",
+		"\"": "&quot;",
+		"'": "&#39;"
+	}[character] ?? character));
 }
 
-export function equalsIgnoreCase(a, b) {
-	return a.localeCompare(b, undefined, { "sensitivity": "base" }) === 0;
+export function equalsIgnoreCase(left, right) {
+	return left.localeCompare(right, undefined, { "sensitivity": "base" }) === 0;
 }
 
 export function toTitleCase(string) {
@@ -44,7 +52,11 @@ export function humanize(name: string): string {
 		.trim()
 		.split(/\s+/u);
 
-	return words[0] === undefined || words[0] === "" ? name : words[0].charAt(0).toUpperCase() + words[0].substring(1) + (words.length > 1 ? " " + words.slice(1).join(" ") : "");
+	return words[0] === undefined || words[0] === ""
+		? name
+		: words[0].charAt(0).toUpperCase() + words[0].substring(1) + (words.length > 1
+			? " " + words.slice(1).join(" ")
+			: "");
 }
 
 export function slugify(text: string, maxLength?: number): string {
@@ -54,7 +66,9 @@ export function slugify(text: string, maxLength?: number): string {
 		.replace(/-+/gu, "-")
 		.replace(/^-|-$/gu, "");
 
-	return maxLength === undefined ? slug : slug.substring(0, maxLength).replace(/-$/u, "");
+	return maxLength === undefined
+		? slug
+		: slug.substring(0, maxLength).replace(/-$/u, "");
 }
 
 export function bracesToColons(path: string): string {
@@ -90,17 +104,23 @@ export function indent(input) {
 }
 
 export async function replaceAsync(regex, input, callback = async (execResults: RegExpExecArray) => Promise.resolve(execResults[1])) {
-	regex = new RegExp(regex.source, [...new Set([...regex.flags, "d"])].join(""));
+	regex = new RegExp(regex.source, [
+		...new Set([...regex.flags, "d"])
+	].join(""));
 
 	const output = [];
 
 	let index = input.length;
-	let result;
+	let origin = 0;
+	let result = regex.exec(input);
 
-	for (let origin = 0; result = regex.exec(input); origin = index) {
+	while (result !== null) {
 		index = result.indices[1][1] + 1;
 
 		output.push(input.substring(origin, result.indices[1][0] - 1), await callback(result));
+
+		origin = index;
+		result = regex.exec(input);
 	}
 
 	output.push(input.substring(index));

@@ -57,11 +57,14 @@ export class ObservationStore {
 			ring.splice(0, ring.length - this.maxPerEndpoint);
 		}
 
+		// eslint-disable-next-line ts/no-floating-promises -- The store holds the write in memory at once and saves it to disk on its own, so append stays synchronous.
 		this.store.set(key, ring);
 	}
 
 	/** Every retained observation across all endpoints (already redacted) — the input to accumulate(). */
 	public all(): Observation[] {
-		return [...this.store.values()].flat() as Observation[];
+		return [
+			...this.store.values()
+		].flat() as Observation[];
 	}
 }

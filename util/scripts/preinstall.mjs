@@ -26,31 +26,51 @@ import * as url from "node:url";
 async function cooldown() {
 	// When we spawn pnpm/npm install below, it re-fires this same hook — the guard makes the inner run a no-op so
 	// the parent proceeds with our cooled resolution instead of recursing forever.
-	if (process.env.COOLDOWN_GUARD) { process.exit(0); }
+	if (process.env.COOLDOWN_GUARD) {
+		process.exit(0);
+	}
 
 	// (the published package's build of the rule, else lib's source of it)
-	const { installCommand, workspacePins } = await import(existsSync(new URL("../silo/install.js", import.meta.url)) ? "../silo/install.js" : "../silo/install.ts");
+	const { installCommand, workspacePins } = await import(existsSync(new URL("../silo/install.js", import.meta.url))
+		? "../silo/install.js"
+		: "../silo/install.ts");
 	let days = Number(process.env.COOLDOWN_DAYS) || 7;
 	const pass = [];
 	const argv = process.argv.slice(2);
 
-	for (let i = 0; i < argv.length; i++) {
-		if (argv[i] === "--cooldown") { i += 1; days = Number(argv[i]); } else if (argv[i].startsWith("--cooldown=")) { days = Number(argv[i].slice("--cooldown=".length)); } else { pass.push(argv[i]); }
+	for (let index = 0; index < argv.length; index++) {
+		if (argv[index] === "--cooldown") {
+			index += 1;
+			days = Number(argv[index]);
+		} else if (argv[index].startsWith("--cooldown=")) {
+			days = Number(argv[index].slice("--cooldown=".length));
+		} else {
+			pass.push(argv[index]);
+		}
 	}
 
-	if (!Number.isFinite(days) || days < 0) { days = 7; }
+	if (!Number.isFinite(days) || days < 0) {
+		days = 7;
+	}
 
 	const minutes = days * 24 * 60;
 	const pins = workspacePins(process.cwd());
 	const guardEnv = { ...process.env, "COOLDOWN_GUARD": "1" };
-	const pnpmArgs = [...installCommand("pnpm", [], minutes, pins), ...pass];
+	const pnpmArgs = [
+		...installCommand("pnpm", [], minutes, pins),
+		...pass
+	];
 
-	process.stderr.write(`[cooldown] pnpm ${pnpmArgs.join(" ")}  (newest release ≥${days}d old${pins.length > 0 ? `; pinned: ${pins.map(({ name, version }) => `${name}@${version}`).join(", ")}` : ""})\n`);
+	process.stderr.write(`[cooldown] pnpm ${pnpmArgs.join(" ")}  (newest release ≥${days}d old${pins.length > 0
+		? `; pinned: ${pins.map(({ name, version }) => `${name}@${version}`).join(", ")}`
+		: ""})\n`);
 	// shell: true — pnpm/npm are .cmd shims on Windows, and since CVE-2024-27980 spawn requires a shell to run
 	// a .cmd (this file can't use util/exec — it runs before node_modules exists — so the fix is inline).
 	const pnpm = spawnSync("pnpm", pnpmArgs, { "stdio": "inherit", "env": guardEnv, "shell": true });
 
-	if (!pnpm.error && pnpm.status === 0) { process.exit(0); }
+	if (!pnpm.error && pnpm.status === 0) {
+		process.exit(0);
+	}
 
 	// No pnpm on PATH, or the pnpm install itself failed — fall back to npm. Force a fresh cooled resolution:
 	// npm writes a hidden node_modules/.package-lock.json pinning the NEWEST versions *before* this hook runs,
@@ -59,7 +79,10 @@ async function cooldown() {
 	rmSync("node_modules", { "recursive": true, "force": true });
 	rmSync("package-lock.json", { "force": true });
 
-	const npmArgs = [...installCommand("npm", [], minutes, pins), ...pass];
+	const npmArgs = [
+		...installCommand("npm", [], minutes, pins),
+		...pass
+	];
 
 	process.stderr.write(`[cooldown] npm ${npmArgs.join(" ")}  (newest release ≥${days}d old)\n`);
 	const npm = spawnSync("npm", npmArgs, { "stdio": "inherit", "env": guardEnv, "shell": true });

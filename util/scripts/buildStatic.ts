@@ -2,11 +2,11 @@ import type { PluginOption } from "vite";
 import * as path from "node:path";
 import * as url from "node:url";
 import { isEntry } from "@brianjenkins94/util/env";
-import { log } from "@brianjenkins94/util/logger";
-import * as fs from "@brianjenkins94/util/fs";
 import { find } from "@brianjenkins94/util/find";
-import { build } from "vite";
+import * as fs from "@brianjenkins94/util/fs";
+import { log } from "@brianjenkins94/util/logger";
 import { getViteDevServer, jsxToHtml } from "@brianjenkins94/util/vite/dev";
+import { build } from "vite";
 
 /** jsx-async-runtime emits close tags for HTML void elements; parse5 rejects them, so strip them. */
 const VOID_CLOSE_TAGS = /<\/(?:meta|link|br|hr|img|input|area|base|col|embed|source|track|wbr)>/gu;
@@ -48,7 +48,10 @@ function rebaseNav(html: string, fromDir: string, prefix: string): string {
 	return html.replace(pattern, (_match, attr: string, target: string, query = "") => {
 		let rel = path.posix.relative(fromDir, path.posix.join(anchor, target)) || ".";
 
-		if (!rel.endsWith("/")) { rel += "/"; } // directory-style targets keep a trailing slash
+		// directory-style targets keep a trailing slash
+		if (!rel.endsWith("/")) {
+			rel += "/";
+		}
 
 		return `${attr}="${rel}${query}"`;
 	});
@@ -77,9 +80,12 @@ export async function buildStatic(options: BuildStaticOptions): Promise<void> {
 			const { "default": Page } = await vite.ssrLoadModule(page.module) as { "default": (props: object) => Promise<unknown> };
 			let html = "<!doctype html>\n" + (await jsxToHtml(await Page({}))).replace(VOID_CLOSE_TAGS, "");
 
-			if (options.head !== undefined) { html = options.head(html, page); }
+			if (options.head !== undefined) {
+				html = options.head(html, page);
+			}
 
 			const file = path.join(root, page.out);
+
 			await fs.mkdir(path.dirname(file), { "recursive": true });
 			await fs.writeFile(file, html);
 			written.push(file);
@@ -91,8 +97,11 @@ export async function buildStatic(options: BuildStaticOptions): Promise<void> {
 	// --- 2. Vite-build the temp HTMLs; relative assets so the output is base-free ---
 	// Every ancestor dir of an output path, so intermediates created by mkdir get cleaned too.
 	const createdDirs = new Set<string>();
+
 	for (const page of options.pages) {
-		for (let dir = path.dirname(page.out); dir !== "." && dir !== "/"; dir = path.dirname(dir)) { createdDirs.add(dir); }
+		for (let dir = path.dirname(page.out); dir !== "." && dir !== "/"; dir = path.dirname(dir)) {
+			createdDirs.add(dir);
+		}
 	}
 
 	try {
@@ -106,19 +115,23 @@ export async function buildStatic(options: BuildStaticOptions): Promise<void> {
 				"outDir": outDir,
 				"emptyOutDir": true,
 				"assetsInlineLimit": 0,
-				"rollupOptions": { "input": written }
+				"rolldownOptions": { "input": written }
 			}
 		});
 	} finally {
 		// Remove the temp HTML inputs; then, deepest-first, any dir they created that is now EMPTY
 		// (a readdir check, since the lib fs has no `rmdir`) — so a pre-existing non-empty source
 		// dir like `app/` is left untouched.
-		for (const file of written) { await fs.rm(file, { "force": true }); }
+		for (const file of written) {
+			await fs.rm(file, { "force": true });
+		}
 
-		for (const dir of [...createdDirs].sort((a, b) => b.length - a.length)) {
+		for (const dir of [...createdDirs].sort((left, right) => right.length - left.length)) {
 			const full = path.join(root, dir);
 
-			if ((await fs.readdir(full).catch(() => ["_"])).length === 0) { await fs.rm(full, { "recursive": true, "force": true }); }
+			if ((await fs.readdir(full).catch(() => ["_"])).length === 0) {
+				await fs.rm(full, { "recursive": true, "force": true });
+			}
 		}
 	}
 
@@ -126,7 +139,8 @@ export async function buildStatic(options: BuildStaticOptions): Promise<void> {
 	if (options.rebase !== undefined) {
 		for (const page of options.pages) {
 			const file = path.join(outDir, page.out);
-			await fs.writeFile(file, rebaseNav(String(await fs.readFile(file)), path.posix.dirname(page.out), options.rebase));
+
+			await fs.writeFile(file, rebaseNav(await fs.readFile(file), path.posix.dirname(page.out), options.rebase));
 		}
 	}
 
@@ -153,15 +167,25 @@ export async function discoverPages(root: string, prefix = "app"): Promise<Stati
 
 	return (await find(routesDir).name("*.{js,jsx,ts,tsx}").exec(async (absolute) => {
 		const rel = path.relative(routesDir, absolute);
-		const view = String(await fs.readFile(absolute)).match(/response\.render\(\s*["']([^"']+)["']/u)?.[1];
+		const view = (/response\.render\(\s*["']([^"']+)["']/u.exec(await fs.readFile(absolute)))?.[1];
 
-		if (view === undefined) { return undefined; } // api/proxy routes render nothing
+		// api/proxy routes render nothing
+		if (view === undefined) {
+			return undefined;
+		}
 
-		const routePath = rel.replace(/\.[jt]sx?$/u, "").replace(/(^|\/)index$/u, "");
+		const routePath = rel.replace(/\.[jt]sx?$/u, "").replace(/(?:^|\/)index$/u, "");
 
-		if (CONVENTION_SKIP.has(routePath) || CONVENTION_SKIP.has(view)) { return undefined; }
+		if (CONVENTION_SKIP.has(routePath) || CONVENTION_SKIP.has(view)) {
+			return undefined;
+		}
 
-		return { "module": `/${prefix}/views/${view}.tsx`, "out": `${prefix}/` + (routePath ? routePath + "/" : "") + "index.html" };
+		return {
+			"module": `/${prefix}/views/${view}.tsx`,
+			"out": `${prefix}/` + (routePath
+				? routePath + "/"
+				: "") + "index.html"
+		};
 	}, { "concurrency": 8 })).filter(Boolean);
 }
 
@@ -189,16 +213,22 @@ export async function discoverStaticConfig(root = process.cwd(), prefix = "app")
 	const hasRootPage = pages.some((page) => page.out === "index.html");
 
 	return {
-		root,
+		"root": root,
 		"outDir": path.join(root, "docs"),
-		pages,
-		"plugins": [polyfillNode(["fs", "path", "url", "util"])],
+		"pages": pages,
+		"plugins": [
+			polyfillNode(["fs", "path", "url", "util"])
+		],
 		"rebase": `/${prefix}`,
-		"head": hasPrelude ? (html: string) => html.replace(/<head>/u, `<head><script type="module" src="${preludeSrc}"></script>`) : undefined,
+		"head": hasPrelude
+			? (html: string) => html.replace(/<head>/u, `<head><script type="module" src="${preludeSrc}"></script>`)
+			: undefined,
 		"after": async (outDir: string) => {
 			// The app prefix's public dir (e.g. the MSW worker) is mirrored under the prefix so its
 			// scope covers every call at any deploy path.
-			if (hasPublic) { await fs.cp(publicDir, path.join(outDir, prefix), { "recursive": true }); }
+			if (hasPublic) {
+				await fs.cp(publicDir, path.join(outDir, prefix), { "recursive": true });
+			}
 
 			// When nothing renders at the site root, redirect it into the app entry (relative → base-free).
 			if (!hasRootPage) {
@@ -217,14 +247,20 @@ export async function discoverStaticConfig(root = process.cwd(), prefix = "app")
 // config requires running the bin under tsx; the zero-config path needs no `.ts` import, so it runs
 // under a plain `node` shebang.) Programmatic consumers just `import { buildStatic }`.
 if (isEntry(import.meta)) {
-	const explicit = process.argv[2] !== undefined ? path.resolve(process.cwd(), process.argv[2]) : undefined;
+	const explicit = process.argv[2] !== undefined
+		? path.resolve(process.cwd(), process.argv[2])
+		: undefined;
 	const conventional = ["buildStatic.config.ts", "buildStatic.config.js"].map((name) => path.resolve(process.cwd(), name));
-	const configPath = explicit ?? (await Promise.all(conventional.map(exists))).flatMap((found, index) => found ? [conventional[index]] : [])[0];
+	const configPath = explicit ?? (await Promise.all(conventional.map(exists))).flatMap((found, index) => (found
+		? [conventional[index]]
+		: []))[0];
 
 	if (configPath !== undefined) {
 		const config = (await import(url.pathToFileURL(configPath).toString())).default as BuildStaticOptions | (() => BuildStaticOptions | Promise<BuildStaticOptions>);
 
-		await buildStatic(typeof config === "function" ? await config() : config);
+		await buildStatic(typeof config === "function"
+			? await config()
+			: config);
 	} else {
 		await buildStatic(await discoverStaticConfig());
 	}

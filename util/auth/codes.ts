@@ -7,14 +7,18 @@
  * Web Crypto only (browsers, Workers, Node), and jose for base64url.
  */
 
-import { base64url } from "jose";
 import { isEntry } from "@brianjenkins94/util/env";
+import { base64url } from "jose";
 
 /** The 32 symbols: 5 bits each. */
 export const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /** A new code, `length` symbols (8 by default: 40 bits). */
-export const newCode = (length = 8): string => [...crypto.getRandomValues(new Uint8Array(length))].map((byte) => ALPHABET[byte % ALPHABET.length]).join("");
+export function newCode(length = 8): string {
+	return [
+		...crypto.getRandomValues(new Uint8Array(length))
+	].map((byte) => ALPHABET[byte % ALPHABET.length]).join("");
+}
 
 /** As it's shown and sent: its halves, `ABCD-EFGH`. */
 export const shown = (code: string): string => `${code.slice(0, Math.ceil(code.length / 2))}-${code.slice(Math.ceil(code.length / 2))}`;
@@ -23,6 +27,7 @@ export const shown = (code: string): string => `${code.slice(0, Math.ceil(code.l
 export const typed = (code: string): string => code.toUpperCase().replaceAll(/[\s-]/gu, "");
 
 /** Whether it's shaped like a code of `length` at all (typed first). */
+// eslint-disable-next-line ts/no-misused-spread -- A code is checked against an ASCII alphabet, where each code point is one character.
 export const isCode = (code: string, length = 8): boolean => code.length === length && [...code].every((symbol) => ALPHABET.includes(symbol));
 
 /** What's kept of `code`: an HMAC-SHA-256 under `key`, bound to `bound` (base64url). Compare with `same`. */
@@ -34,17 +39,17 @@ export async function codeHash(key: string, bound: string, code: string): Promis
 
 /** Whether two kept hashes are the same, in constant time. */
 export function same(given: string, kept: string): boolean {
-	const a = new TextEncoder().encode(given);
-	const b = new TextEncoder().encode(kept);
+	const givenBytes = new TextEncoder().encode(given);
+	const keptBytes = new TextEncoder().encode(kept);
 
-	if (a.byteLength !== b.byteLength) {
+	if (givenBytes.byteLength !== keptBytes.byteLength) {
 		return false;
 	}
 
 	let difference = 0;
 
-	for (let index = 0; index < a.byteLength; index += 1) {
-		difference |= (a[index] as number) ^ (b[index] as number);
+	for (let index = 0; index < givenBytes.byteLength; index += 1) {
+		difference |= (givenBytes[index]) ^ (keptBytes[index]);
 	}
 
 	return difference === 0;

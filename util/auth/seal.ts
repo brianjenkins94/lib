@@ -6,8 +6,8 @@
  * Web Crypto only (browsers, Workers, Node), and jose for base64url.
  */
 
-import { base64url } from "jose";
 import { isEntry } from "@brianjenkins94/util/env";
+import { base64url } from "jose";
 
 function key(kek: string): Promise<CryptoKey> {
 	return crypto.subtle.importKey("raw", base64url.decode(kek), "AES-GCM", false, ["encrypt", "decrypt"]);
@@ -16,7 +16,11 @@ function key(kek: string): Promise<CryptoKey> {
 /** `plaintext` sealed under `kek` for `context`. */
 export async function seal(kek: string, plaintext: string, context: string): Promise<string> {
 	const iv = crypto.getRandomValues(new Uint8Array(12));
-	const sealed = await crypto.subtle.encrypt({ "name": "AES-GCM", "iv": iv, "additionalData": new TextEncoder().encode(context) }, await key(kek), new TextEncoder().encode(plaintext));
+	const sealed = await crypto.subtle.encrypt({
+		"name": "AES-GCM",
+		"iv": iv,
+		"additionalData": new TextEncoder().encode(context)
+	}, await key(kek), new TextEncoder().encode(plaintext));
 
 	return `v1.${base64url.encode(iv)}.${base64url.encode(new Uint8Array(sealed))}`;
 }
@@ -29,7 +33,11 @@ export async function open(kek: string, sealed: string, context: string): Promis
 		throw new TypeError("not a value this key sealed");
 	}
 
-	const plaintext = await crypto.subtle.decrypt({ "name": "AES-GCM", "iv": base64url.decode(iv), "additionalData": new TextEncoder().encode(context) }, await key(kek), base64url.decode(ciphertext));
+	const plaintext = await crypto.subtle.decrypt({
+		"name": "AES-GCM",
+		"iv": base64url.decode(iv),
+		"additionalData": new TextEncoder().encode(context)
+	}, await key(kek), base64url.decode(ciphertext));
 
 	return new TextDecoder().decode(plaintext);
 }

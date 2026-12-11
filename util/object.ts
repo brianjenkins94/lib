@@ -6,7 +6,8 @@ interface CloneDeepOptions {
 	/** Track visited references with a WeakMap so cyclic structures clone instead of overflowing the stack (default: false). */
 	"circular"?: boolean;
 	/** Escape hatch: called for every value; return a clone to use it, or `undefined` to fall through to the default handling. */
-	"customizer"?: (value: any, key?: string | symbol) => any;
+	// eslint-disable-next-line ts/no-explicit-any -- A customizer takes values of the caller's types, which `unknown` would refuse.
+	"customizer"?: (value: any, key?: string | symbol) => unknown;
 	/** Stop recursing past this depth, returning an empty container in place of deeper structure (default: Infinity). */
 	"maxDepth"?: number;
 	/** Clone class instances as their own class (via the prototype) rather than as plain objects (default: false). */
@@ -61,12 +62,15 @@ function isPlainObject(value): boolean {
  *
  * @returns The cloned or extracted value
  */
+// eslint-disable-next-line ts/no-explicit-any -- A clone has its source's shape, which the parameters don't type.
 export function cloneDeep(object, options: CloneDeepOptions = {}): any {
 	const maxDepth = options["maxDepth"] ?? Infinity;
 	const typesOnly = options["typesOnly"] === true;
 	// typesOnly takes precedence over keysOnly, matching the original.
 	const keysOnly = typesOnly === false && options["keysOnly"] === true;
-	const seen: WeakMap<object, any> | undefined = options["circular"] === true ? new WeakMap() : undefined;
+	const seen: WeakMap<object, unknown> | undefined = options["circular"] === true
+		? new WeakMap()
+		: undefined;
 
 	// eslint-disable-next-line complexity
 	return (function recurse(value, key: string | symbol | undefined, depth: number) {
@@ -105,7 +109,10 @@ export function cloneDeep(object, options: CloneDeepOptions = {}): any {
 					// XXX: This assumes arrays do not contain mixed data.
 					if (typeof entryValue[0] === "object") {
 						for (const element of entryValue) {
-							named[entryKey] = mergeDeep([named[entryKey], recurse(element, entryKey, depth + 1)], { "treatObjectsAsNamedArrays": true });
+							named[entryKey] = mergeDeep([
+								named[entryKey],
+								recurse(element, entryKey, depth + 1)
+							], { "treatObjectsAsNamedArrays": true });
 						}
 					} else {
 						named[entryKey] = [];
@@ -160,7 +167,7 @@ export function cloneDeep(object, options: CloneDeepOptions = {}): any {
 			return value;
 		}
 
-		if (seen !== undefined && seen.has(value)) {
+		if (seen?.has(value) === true) {
 			return seen.get(value);
 		}
 
@@ -186,7 +193,7 @@ export function cloneDeep(object, options: CloneDeepOptions = {}): any {
 					return new DataView(value.buffer.slice(0), value.byteOffset, value.byteLength);
 				}
 
-				return new (value.constructor as any)(value);
+				return new (value.constructor as new (source: unknown) => unknown)(value);
 			}
 
 			if (value instanceof Map) {
@@ -226,7 +233,13 @@ export function cloneDeep(object, options: CloneDeepOptions = {}): any {
 			return value;
 		}
 
-		const clone: any = isArray ? [] : options["prototype"] === true ? Object.create(Object.getPrototypeOf(value)) : {};
+		let clone: object = {};
+
+		if (isArray) {
+			clone = [];
+		} else if (options["prototype"] === true) {
+			clone = Object.create(Object.getPrototypeOf(value));
+		}
 
 		if (seen !== undefined) {
 			seen.set(value, clone);
@@ -265,6 +278,7 @@ export function cloneDeep(object, options: CloneDeepOptions = {}): any {
  *
  * @returns The merged object
  */
+// eslint-disable-next-line ts/no-explicit-any -- A merge has its arguments' shape, which the parameters don't type.
 export function mergeDeep(args, options: MergeDeepOptions = {}): any {
 	options["treatObjectsAsNamedArrays"] ??= false;
 
@@ -294,7 +308,9 @@ export function mergeDeep(args, options: MergeDeepOptions = {}): any {
 
 	function merge(target, source) {
 		if (target === undefined) {
-			target = Array.isArray(source) ? [] : {};
+			target = Array.isArray(source)
+				? []
+				: {};
 		}
 
 		for (const [key, value] of Object.entries(source)) {
@@ -317,11 +333,16 @@ export function mergeDeep(args, options: MergeDeepOptions = {}): any {
 
 	return args.reduce(function(previous, current) {
 		if (previous === undefined) {
-			previous = Array.isArray(current) ? [] : {};
+			previous = Array.isArray(current)
+				? []
+				: {};
 		}
 
 		if (Array.isArray(previous) && Array.isArray(current)) {
-			previous = cloneDeep(mergeDeep([objectify(previous), objectify(current)]), { "keysOnly": true });
+			previous = cloneDeep(mergeDeep([
+				objectify(previous),
+				objectify(current)
+			]), { "keysOnly": true });
 		} else {
 			merge(previous, current);
 		}
@@ -343,9 +364,10 @@ export function mergeDeep(args, options: MergeDeepOptions = {}): any {
  * @returns The value of the object at the path
  * @throws {TypeError} If a segment along the path is absent
  */
+// eslint-disable-next-line ts/no-explicit-any -- The value at a path is whatever the caller's object holds there.
 export function getKeyOfObjectByPath(object, path: (string | number)[]): any {
 	return path.reduce(function(node, key) {
-		if (node === null || node === undefined || Object.prototype.hasOwnProperty.call(node, key) === false) {
+		if (node === null || node === undefined || Object.hasOwn(node, key) === false) {
 			throw new TypeError("cannot read '" + key + "' of " + JSON.stringify(node));
 		}
 
@@ -361,6 +383,7 @@ export function getKeyOfObjectByPath(object, path: (string | number)[]): any {
  *
  * @returns The value of the object at the path
  */
+// eslint-disable-next-line ts/no-explicit-any -- The value at a path is whatever the caller's object holds there.
 export function getOrCreateKeyOfObjectByPath(object, path: (string | number)[]): any {
 	return path.reduce(function(node, key) {
 		node[key] ??= {};
@@ -370,102 +393,210 @@ export function getOrCreateKeyOfObjectByPath(object, path: (string | number)[]):
 }
 
 if (isEntry(import.meta)) {
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 
-		// --- cloneDeep: core ---
+	// --- cloneDeep: core ---
 
-		// deep clone by value
-		const original = { "a": 1, "b": { "c": [1, 2, 3] } };
-		const clone = cloneDeep(original);
-
-		assert.deepEqual(clone, original);
-		assert.notEqual(clone.b, original.b);
-
-		// core passes non-plain objects by reference (no Date -> {} mangling)
-		const date = new Date();
-
-		assert.equal(cloneDeep({ "date": date }).date, date);
-
-		// core passes functions and class instances by reference
-		class Point {
-			public x = 1;
+	// deep clone by value
+	const original = {
+		"a": 1,
+		"b": {
+			"c": [1, 2, 3]
 		}
-		const point = new Point();
+	};
+	const clone = cloneDeep(original);
 
-		assert.equal(cloneDeep({ "point": point }).point, point);
+	assert.deepEqual(clone, original);
+	assert.notEqual(clone.b, original.b);
 
-		// maxDepth
-		assert.deepEqual(cloneDeep({ "a": { "b": { "c": 1 } } }, { "maxDepth": 1 }), { "a": {} });
+	// core passes non-plain objects by reference (no Date -> {} mangling)
+	const date = new Date();
 
-		// --- cloneDeep: opt-in built-ins ---
-		const builtinsClone = cloneDeep({ "date": date, "set": new Set([1, 2]), "map": new Map([["k", 1]]), "typed": new Uint8Array([1, 2, 3]), "re": /x/gi }, { "builtins": true });
+	assert.equal(cloneDeep({ "date": date }).date, date);
 
-		assert.notEqual(builtinsClone.date, date);
-		assert.equal(Number(builtinsClone.date), Number(date));
-		assert.deepEqual([...builtinsClone.set], [1, 2]);
-		assert.deepEqual([...builtinsClone.map], [["k", 1]]);
-		assert.deepEqual([...builtinsClone.typed], [1, 2, 3]);
-		assert.equal(builtinsClone.re.flags, "gi");
+	// core passes functions and class instances by reference
+	class Point {
+		public x = 1;
+	}
+	const point = new Point();
 
-		// --- cloneDeep: opt-in circular ---
-		const cyclic: any = { "name": "root" };
+	assert.equal(cloneDeep({ "point": point }).point, point);
 
-		cyclic.self = cyclic;
-		const cyclicClone = cloneDeep(cyclic, { "circular": true });
+	// maxDepth
+	assert.deepEqual(cloneDeep({
+		"a": {
+			"b": { "c": 1 }
+		}
+	}, { "maxDepth": 1 }), { "a": {} });
 
-		assert.equal(cyclicClone.self, cyclicClone);
-		assert.notEqual(cyclicClone, cyclic);
+	// --- cloneDeep: opt-in built-ins ---
+	const builtinsClone = cloneDeep({
+		"date": date,
+		"set": new Set([1, 2]),
+		"map": new Map([
+			["k", 1]
+		]),
+		"typed": new Uint8Array([1, 2, 3]),
+		"re": /x/giu
+	}, { "builtins": true });
 
-		// --- cloneDeep: opt-in customizer ---
-		assert.equal(cloneDeep({ "n": 5 }, { "customizer": (value) => (typeof value === "number" ? value * 2 : undefined) }).n, 10);
+	assert.notEqual(builtinsClone.date, date);
+	assert.equal(Number(builtinsClone.date), Number(date));
+	assert.deepEqual([...builtinsClone.set], [1, 2]);
+	assert.deepEqual([...builtinsClone.map], [
+		["k", 1]
+	]);
+	assert.deepEqual([...builtinsClone.typed], [1, 2, 3]);
+	assert.equal(builtinsClone.re.flags, "giu");
 
-		// --- cloneDeep: opt-in prototype ---
-		const typedClone = cloneDeep(point, { "prototype": true });
+	// --- cloneDeep: opt-in circular ---
+	const cyclic: { "name": string; "self"?: unknown } = { "name": "root" };
 
-		assert.ok(typedClone instanceof Point);
-		assert.notEqual(typedClone, point);
-		assert.equal(typedClone.x, 1);
+	cyclic.self = cyclic;
+	const cyclicClone = cloneDeep(cyclic, { "circular": true });
 
-		// --- cloneDeep: opt-in symbols ---
-		const symbol = Symbol("s");
+	assert.equal(cyclicClone.self, cyclicClone);
+	assert.notEqual(cyclicClone, cyclic);
 
-		assert.equal(cloneDeep({ [symbol]: 1 })[symbol], undefined);
-		assert.equal(cloneDeep({ [symbol]: 1 }, { "symbols": true })[symbol], 1);
+	// --- cloneDeep: opt-in customizer ---
+	assert.equal(cloneDeep({ "n": 5 }, {
+		"customizer": (value) => (typeof value === "number"
+			? value * 2
+			: undefined)
+	}).n, 10);
 
-		// --- cloneDeep: schema modes still bit-compatible ---
-		assert.deepEqual(cloneDeep({ "gid": "x", "req": { "version": 1 } }, { "keysOnly": true }), ["gid", { "req": ["version"] }]);
-		assert.deepEqual(cloneDeep({ "gid": "x", "pid": 1 }, { "typesOnly": true }), { "gid": "string", "pid": "number" });
-		// exercises mergeDeep's array branch (guards keysOnly against the merge fixes)
-		assert.deepEqual(cloneDeep({ "items": [{ "a": 1 }, { "b": 2 }] }, { "keysOnly": true }), [{ "items": ["a", "b"] }]);
-		assert.deepEqual(cloneDeep({ "a": { "b": [{ "c": 1 }] } }, { "keysOnly": true }), [{ "a": [{ "b": ["c"] }] }]);
-		assert.deepEqual(cloneDeep({ "logs": [{ "x": 1 }, { "x": 2, "y": 3 }] }, { "keysOnly": true }), [{ "logs": ["x", "y"] }]);
-		assert.deepEqual(cloneDeep({ "gid": "x", "req": { "version": 1 }, "arr": [{ "p": 1 }] }, { "keysOnly": true }), ["gid", { "req": ["version"] }, { "arr": ["p"] }]);
+	// --- cloneDeep: opt-in prototype ---
+	const typedClone = cloneDeep(point, { "prototype": true });
 
-		// --- mergeDeep ---
-		assert.deepEqual(mergeDeep([{ "a": 1 }, { "b": 2 }]), { "a": 1, "b": 2 });
-		assert.deepEqual(mergeDeep([["a"], ["b"]]), ["a", "b"]);
-		// ordinary array-valued properties are no longer mangled
-		assert.deepEqual(mergeDeep([{}, { "tags": ["a", "b"] }]), { "tags": ["a", "b"] });
-		// nested objects merge, arrays replace
-		assert.deepEqual(mergeDeep([{ "a": { "x": 1 }, "list": [1, 2] }, { "a": { "y": 2 }, "list": [3] }]), { "a": { "x": 1, "y": 2 }, "list": [3] });
+	assert.ok(typedClone instanceof Point);
+	assert.notEqual(typedClone, point);
+	assert.equal(typedClone.x, 1);
 
-		// --- getKeyOfObjectByPath: hit, throws on absent segment, empty path returns root ---
-		const tree = { "a": { "b": { "c": 42 } } };
+	// --- cloneDeep: opt-in symbols ---
+	const symbol = Symbol("s");
 
-		assert.equal(getKeyOfObjectByPath(tree, ["a", "b", "c"]), 42);
-		assert.throws(() => getKeyOfObjectByPath(tree, ["a", "x", "y"]), TypeError);
-		assert.equal(getKeyOfObjectByPath(tree, []), tree);
-		// distinguishes present-but-undefined from absent
-		assert.equal(getKeyOfObjectByPath({ "k": undefined }, ["k"]), undefined);
-		assert.throws(() => getKeyOfObjectByPath({ "k": undefined }, ["missing"]), TypeError);
+	assert.equal(cloneDeep({ [symbol]: 1 })[symbol], undefined);
+	assert.equal(cloneDeep({ [symbol]: 1 }, { "symbols": true })[symbol], 1);
 
-		// --- getOrCreateKeyOfObjectByPath: creates missing intermediates ---
-		const target = {};
+	// --- cloneDeep: schema modes still bit-compatible ---
+	assert.deepEqual(cloneDeep({
+		"gid": "x",
+		"req": { "version": 1 }
+	}, { "keysOnly": true }), [
+		"gid",
+		{
+			"req": ["version"]
+		}
+	]);
+	assert.deepEqual(cloneDeep({ "gid": "x", "pid": 1 }, { "typesOnly": true }), { "gid": "string", "pid": "number" });
+	// exercises mergeDeep's array branch (guards keysOnly against the merge fixes)
+	assert.deepEqual(cloneDeep({
+		"items": [
+			{ "a": 1 },
+			{ "b": 2 }
+		]
+	}, { "keysOnly": true }), [
+		{
+			"items": ["a", "b"]
+		}
+	]);
+	assert.deepEqual(cloneDeep({
+		"a": {
+			"b": [
+				{ "c": 1 }
+			]
+		}
+	}, { "keysOnly": true }), [
+		{
+			"a": [
+				{
+					"b": ["c"]
+				}
+			]
+		}
+	]);
+	assert.deepEqual(cloneDeep({
+		"logs": [
+			{ "x": 1 },
+			{ "x": 2, "y": 3 }
+		]
+	}, { "keysOnly": true }), [
+		{
+			"logs": ["x", "y"]
+		}
+	]);
+	assert.deepEqual(cloneDeep({
+		"gid": "x",
+		"req": { "version": 1 },
+		"arr": [
+			{ "p": 1 }
+		]
+	}, { "keysOnly": true }), [
+		"gid",
+		{
+			"req": ["version"]
+		},
+		{
+			"arr": ["p"]
+		}
+	]);
 
-		getOrCreateKeyOfObjectByPath(target, ["x", "y"])["z"] = 1;
-		assert.deepEqual(target, { "x": { "y": { "z": 1 } } });
+	// --- mergeDeep ---
+	assert.deepEqual(mergeDeep([
+		{ "a": 1 },
+		{ "b": 2 }
+	]), { "a": 1, "b": 2 });
+	assert.deepEqual(mergeDeep([
+		["a"],
+		["b"]
+	]), ["a", "b"]);
+	// ordinary array-valued properties are no longer mangled
+	assert.deepEqual(mergeDeep([
+		{},
+		{
+			"tags": ["a", "b"]
+		}
+	]), {
+		"tags": ["a", "b"]
+	});
+	// nested objects merge, arrays replace
+	assert.deepEqual(mergeDeep([
+		{
+			"a": { "x": 1 },
+			"list": [1, 2]
+		},
+		{
+			"a": { "y": 2 },
+			"list": [3]
+		}
+	]), {
+		"a": { "x": 1, "y": 2 },
+		"list": [3]
+	});
 
-		console.log("object.ts: all assertions passed.");
-	})();
+	// --- getKeyOfObjectByPath: hit, throws on absent segment, empty path returns root ---
+	const tree = {
+		"a": {
+			"b": { "c": 42 }
+		}
+	};
+
+	assert.equal(getKeyOfObjectByPath(tree, ["a", "b", "c"]), 42);
+	assert.throws(() => getKeyOfObjectByPath(tree, ["a", "x", "y"]), TypeError);
+	assert.equal(getKeyOfObjectByPath(tree, []), tree);
+	// distinguishes present-but-undefined from absent
+	assert.equal(getKeyOfObjectByPath({ "k": undefined }, ["k"]), undefined);
+	assert.throws(() => getKeyOfObjectByPath({ "k": undefined }, ["missing"]), TypeError);
+
+	// --- getOrCreateKeyOfObjectByPath: creates missing intermediates ---
+	const target = {};
+
+	getOrCreateKeyOfObjectByPath(target, ["x", "y"])["z"] = 1;
+	assert.deepEqual(target, {
+		"x": {
+			"y": { "z": 1 }
+		}
+	});
+
+	console.log("object.ts: all assertions passed.");
 }

@@ -223,7 +223,7 @@ if (isEntry(import.meta)) {
 		try {
 		// tsc exits non-zero on type errors but still emits declarations — best-effort, so ignore both the exit
 		// code and a spawn failure. exec auto-shells `npx` (a .cmd shim) on Windows.
-			await exec("npx", ["tsc", "-p", configPath], { "cwd": __root }).catch(() => {});
+			await exec("npx", ["tsc", "-p", configPath], { "cwd": __root }).catch(() => undefined);
 
 			// Repo-relative in outDir → workspace-relative; outside the workspace (a sibling's), its `../` dropped.
 			const keyOf = (repoRelative: string) => path.posix.relative(workspace, repoRelative).replace(/^(?:\.\.\/)+/u, "");
@@ -384,12 +384,14 @@ if (isEntry(import.meta)) {
 // TODO: Parallelize
 	for (const workspace of workspaces) {
 		if (!fs.existsSync(path.join(workspace, "package.json"))) {
+			// eslint-disable-next-line no-continue -- A workspace that won't publish leaves the long per-workspace body here.
 			continue;
 		}
 
 		const packageJson = JSON.parse(await fs.readFile(path.join(workspace, "package.json")));
 
 		if (packageJson["private"] === true) {
+			// eslint-disable-next-line no-continue -- A workspace that won't publish leaves the long per-workspace body here.
 			continue;   // never publish private packages (the monorepo root, example/fixture packages, …)
 		}
 
@@ -402,6 +404,7 @@ if (isEntry(import.meta)) {
 
 	// In CI only the release workspaces publish — each onto its own GitHub release series (see release.ts).
 		if (isCI && !releasePatterns.some((pattern) => pattern.test(workspace))) {
+			// eslint-disable-next-line no-continue -- A workspace that won't publish leaves the long per-workspace body here.
 			continue;
 		}
 
@@ -430,6 +433,7 @@ if (isEntry(import.meta)) {
 		const declaredBin = packageJson["bin"];
 		const binTargets = new Set((typeof declaredBin === "string"
 			? [declaredBin]
+			// eslint-disable-next-line ts/no-base-to-string -- A bin target is a string in any valid package.json, and String keeps a malformed one from throwing here.
 			: Object.values(declaredBin ?? {})).map((target) => String(target).replace(/^\.\//u, "")));
 		const isBin = (fileName: string) => /^scripts\/[^/]+\.js$/u.test(fileName) || binTargets.has(fileName);
 
@@ -488,6 +492,7 @@ if (isEntry(import.meta)) {
 				: Object.keys(entryPoints).length) === 0) {
 				console.error(`❌ build failed for ${workspace}: no entry points (no \`exports\`, no .ts sources, no \`files\`) — mark it private or declare what it ships`);
 				buildFailures.push(workspace);
+				// eslint-disable-next-line no-continue -- A failed build is recorded, and the other workspaces still build.
 				continue;
 			}
 
@@ -508,7 +513,7 @@ if (isEntry(import.meta)) {
 					"build": {
 						"ssr": true,
 						"target": "esnext",
-						"rollupOptions": {
+						"rolldownOptions": {
 							"input": entryPoints,
 							"external": (id) => !id.startsWith(".") && !path.isAbsolute(id) && (peers === undefined || peers(id)),
 							"preserveEntrySignatures": "strict",
@@ -532,6 +537,7 @@ if (isEntry(import.meta)) {
 			// Record it, keep going so other packages still build, then exit non-zero at the end.
 				console.error(`❌ build failed for ${workspace}:`, error);
 				buildFailures.push(workspace);
+				// eslint-disable-next-line no-continue -- A failed build is recorded, and the other workspaces still build.
 				continue;
 			}
 
@@ -626,6 +632,7 @@ if (isEntry(import.meta)) {
 	// Drop `scripts` from the published archive — they're build/dev tooling, and a lifecycle
 		// A built folder's manifest is the folder's: what it is, not the workspace's sources (their exports, their
 		// dependencies) — a site's tarball installs nothing.
+		// eslint-disable-next-line no-nested-ternary -- The manifest is one expression per kind of package, and pulling it apart would scatter it.
 		const buildPackageJson = (version) => JSON.stringify(typeof directory === "string"
 			? {
 					"name": scopeName(packageJson["name"]),
@@ -708,10 +715,12 @@ if (isEntry(import.meta)) {
 		// from scripts/* as `${pkg}-${name}` (e.g. util-build). The CLI name is kebab-cased so a
 		// camelCase source file still yields a hyphenated binary (buildStatic.js → util-build-static),
 		// keeping module identifiers camel while shell binaries read naturally. Targets are "./"-normalized.
+						// eslint-disable-next-line no-nested-ternary -- Its three cases sit inside the manifest's one expression.
 						...(declaredBin
 							? {
 									"bin": typeof declaredBin === "string"
-										? "./" + String(declaredBin).replace(/^\.\//u, "")
+										? "./" + declaredBin.replace(/^\.\//u, "")
+										// eslint-disable-next-line ts/no-base-to-string -- A bin target is a string in any valid package.json, and String keeps a malformed one from throwing here.
 										: Object.fromEntries(Object.entries(declaredBin).map(([name, target]) => [name, "./" + String(target).replace(/^\.\//u, "")]))
 								}
 							: binFiles.length > 0
@@ -739,6 +748,7 @@ if (isEntry(import.meta)) {
 			} catch (error) {
 				console.error(`❌ page build failed for ${workspace}:`, error);
 				buildFailures.push(workspace);
+				// eslint-disable-next-line no-continue -- A failed build is recorded, and the other workspaces still build.
 				continue;
 			}
 		}

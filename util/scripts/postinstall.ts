@@ -1,5 +1,5 @@
-import { isEntry } from "@brianjenkins94/util/env";
 import { mapAsync } from "@brianjenkins94/util/array";
+import { isEntry } from "@brianjenkins94/util/env";
 import { exec } from "@brianjenkins94/util/exec";
 import * as fs from "@brianjenkins94/util/fs";
 import { installCommand, workspacePins } from "@brianjenkins94/util/silo/install";
@@ -36,13 +36,22 @@ export async function postinstall(workspaces?: string[]) {
 		// FROM: https://github.com/vercel/turborepo/blob/1ae620cdf454d0258a162a96976e3064433391a2/packages/turbo/bin/turbo#L29
 		// (not its --prefer-offline: npm then trusts its cache unrevalidated — a stale packument fails --before on a
 		// version it hasn't heard of (ETARGET), and a mutable `@latest.tgz` URL installs whatever it cached last)
-		const npm = await exec("npm", [...installCommand("npm", [], MINIMUM_RELEASE_AGE_MINUTES, pins), "--install-links=false", "--loglevel=error", "--no-audit", "--progress=false"], { "cwd": workspace });
+		const npm = await exec("npm", [
+			...installCommand("npm", [], MINIMUM_RELEASE_AGE_MINUTES, pins),
+			"--install-links=false",
+			"--loglevel=error",
+			"--no-audit",
+			"--progress=false"
+		], { "cwd": workspace });
 
 		if (npm.ok) {
 			return npm.exitCode;
 		}
 
-		return (await exec("pnpm", ["--ignore-workspace", ...installCommand("pnpm", [], MINIMUM_RELEASE_AGE_MINUTES, pins)], { "cwd": workspace })).exitCode;
+		return (await exec("pnpm", [
+			"--ignore-workspace",
+			...installCommand("pnpm", [], MINIMUM_RELEASE_AGE_MINUTES, pins)
+		], { "cwd": workspace })).exitCode;
 	});
 }
 

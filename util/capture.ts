@@ -41,14 +41,20 @@ export function interceptFetch(onCapture: (capture: FetchCapture) => void, optio
 	const filter = options.filter ?? (() => true);
 
 	window.fetch = async function(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-		const url = typeof input === "string" ? input : (input instanceof URL ? input.href : input.url);
+		const url = typeof input === "string" || input instanceof URL
+			? String(input)
+			: input.url;
 
 		if (!url || !filter(url)) {
 			return original(input, init);
 		}
 
-		const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-		const requestBody = typeof init?.body === "string" ? init.body : undefined;
+		const method = (init?.method ?? (input instanceof Request
+			? input.method
+			: "GET")).toUpperCase();
+		const requestBody = typeof init?.body === "string"
+			? init.body
+			: undefined;
 		const started = performance.now();
 
 		try {
@@ -57,14 +63,42 @@ export function interceptFetch(onCapture: (capture: FetchCapture) => void, optio
 
 			// Read the body off a clone so the caller's response is left intact/unconsumed.
 			response.clone().text().then(function(responseBody) {
-				onCapture({ input, init, method, url, "status": response.status, ms, requestBody, responseBody, response });
+				onCapture({
+					"input": input,
+					"init": init,
+					"method": method,
+					"url": url,
+					"status": response.status,
+					"ms": ms,
+					"requestBody": requestBody,
+					"responseBody": responseBody,
+					"response": response
+				});
 			}).catch(function() {
-				onCapture({ input, init, method, url, "status": response.status, ms, requestBody, response });
+				onCapture({
+					"input": input,
+					"init": init,
+					"method": method,
+					"url": url,
+					"status": response.status,
+					"ms": ms,
+					"requestBody": requestBody,
+					"response": response
+				});
 			});
 
 			return response;
 		} catch (error) {
-			onCapture({ input, init, method, url, "status": 0, "ms": Math.round(performance.now() - started), requestBody, "error": String(error) });
+			onCapture({
+				"input": input,
+				"init": init,
+				"method": method,
+				"url": url,
+				"status": 0,
+				"ms": Math.round(performance.now() - started),
+				"requestBody": requestBody,
+				"error": String(error)
+			});
 
 			throw error;
 		}

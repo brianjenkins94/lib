@@ -31,7 +31,7 @@ export function externalSpecifiers(code: string): Set<string> {
 	const specifiers = new Set<string>();
 
 	for (const [, comments, id] of code.matchAll(OPTIONAL_IMPORT)) {
-		if (/@external/u.test(comments)) {
+		if (comments.includes("@external")) {
 			specifiers.add(id);
 		}
 	}
@@ -41,5 +41,7 @@ export function externalSpecifiers(code: string): Set<string> {
 
 /** The npm package a bare specifier addresses (`@scope/name/sub` → `@scope/name`, `name/sub` → `name`). */
 export function packageName(specifier: string): string {
-	return specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+	return specifier.split("/").slice(0, specifier.startsWith("@")
+		? 2
+		: 1).join("/");
 }

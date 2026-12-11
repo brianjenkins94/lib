@@ -13,22 +13,94 @@ import tseslint from "typescript-eslint";
 // error = a human must fix it by hand. These are the NON-fixable rules Brian enforces (the severity pass
 // below can't downgrade them — there's nothing to auto-fix).
 const errors = {
-	"ts/naming-convention": ["error", { "selector": "default", "format": ["camelCase"] }, { "selector": "import", "format": ["camelCase", "PascalCase"] }, { "selector": ["function", "variable"], "format": ["camelCase", "PascalCase", "UPPER_CASE"], "leadingUnderscore": "allowSingleOrDouble" }, { "selector": ["parameter", "variable"], "modifiers": ["destructured"], "format": null }, { "selector": "objectLiteralProperty", "format": null }, { "selector": ["classProperty", "parameter"], "format": ["camelCase", "PascalCase"], "leadingUnderscore": "allow" }, { "selector": ["typeLike", "enumMember"], "format": ["PascalCase"] }],
-	"func-style": ["error", "declaration", { "allowArrowFunctions": true }],
-	"id-length": ["error", { "exceptions": ["$", "_", "x", "y", "z"], "properties": "never" }],
-	"no-plusplus": ["error", { "allowForLoopAfterthoughts": true }],
-	"style/no-tabs": ["error", { "allowIndentationTabs": true }],
+	"ts/naming-convention": [
+		"error",
+		{
+			"selector": "default",
+			"format": ["camelCase"]
+		},
+		{
+			"selector": "import",
+			"format": ["camelCase", "PascalCase"]
+		},
+		{
+			"selector": ["function", "variable"],
+			"format": ["camelCase", "PascalCase", "UPPER_CASE"],
+			"leadingUnderscore": "allowSingleOrDouble"
+		},
+		{
+			"selector": ["parameter", "variable"],
+			"modifiers": ["destructured"],
+			"format": null
+		},
+		{ "selector": "objectLiteralProperty", "format": null },
+		{
+			"selector": ["classProperty", "parameter"],
+			"format": ["camelCase", "PascalCase"],
+			"leadingUnderscore": "allow"
+		},
+		{
+			"selector": ["typeLike", "enumMember"],
+			"format": ["PascalCase"]
+		}
+	],
+	"func-style": [
+		"error",
+		"declaration",
+		{ "allowArrowFunctions": true }
+	],
+	"id-length": [
+		"error",
+		{
+			"exceptions": ["$", "_", "x", "y", "z"],
+			"properties": "never"
+		}
+	],
+	"no-plusplus": [
+		"error",
+		{ "allowForLoopAfterthoughts": true }
+	],
+	"style/no-tabs": [
+		"error",
+		{ "allowIndentationTabs": true }
+	],
 	"node/prefer-global/buffer": ["error", "always"], // prefer the global `Buffer` over importing it — flags imports, not global use
 	"node/prefer-global/process": ["error", "always"], // same for `process` — prefer the global, flag imports
 	// node:test's test/it/describe/suite return promises the runner itself tracks — awaiting them is not the idiom.
-	"ts/no-floating-promises": ["error", { "allowForKnownSafeCalls": [{ "from": "package", "name": ["test", "it", "describe", "suite"], "package": "node:test" }] }],
-	"ts/no-misused-promises": ["error", { "checksConditionals": true, "checksSpreads": true, "checksVoidReturn": false }], // keep the real-bug checks (promise-in-conditional = forgotten await; spread-promise) loud; drop void-return (unavoidable async handlers; the one real case — async Promise executor — is covered by no-async-promise-executor)
+	"ts/no-floating-promises": [
+		"error",
+		{
+			"allowForKnownSafeCalls": [
+				{
+					"from": "package",
+					"name": ["test", "it", "describe", "suite"],
+					"package": "node:test"
+				}
+			]
+		}
+	],
+	"ts/no-misused-promises": [
+		"error",
+		{ "checksConditionals": true, "checksSpreads": true, "checksVoidReturn": false }
+	], // keep the real-bug checks (promise-in-conditional = forgotten await; spread-promise) loud; drop void-return (unavoidable async handlers; the one real case — async Promise executor — is covered by no-async-promise-executor)
 	// Brian imports node:path / node:url as `* as path` / `* as url` (namespace) and calls `path.join`, `url.fileURLToPath`.
 	// extendDefaultStyles:false drops unicorn's built-in opinions (it wants `default` for path). NOT auto-fixable — flags named imports, convert by hand.
 	// namespace-only imports. path/url: Brian's `* as path`/`* as url` style. The fs wrapper (published as
 	// @brianjenkins94/util/fs — the alias-only specifier, forced by no-restricted-imports below) mirrors node
 	// fs, so `* as fs` → `fs.readFile` — never named. (import-style matches the literal specifier.)
-	"unicorn/import-style": ["error", { "extendDefaultStyles": false, "styles": { "node:path": { "namespace": true }, "path": { "namespace": true }, "node:url": { "namespace": true }, "url": { "namespace": true }, "@brianjenkins94/util/fs": { "namespace": true } } }],
+	"unicorn/import-style": [
+		"error",
+		{
+			"extendDefaultStyles": false,
+			"styles": {
+				"node:path": { "namespace": true },
+				"path": { "namespace": true },
+				"node:url": { "namespace": true },
+				"url": { "namespace": true },
+				"@brianjenkins94/util/fs": { "namespace": true }
+			}
+		}
+	],
 	// Categorically ban node fs — Brian uses his own wrapper (@brianjenkins94/util/fs; locally util/fs) that wraps
 	// node fs with utf8 defaults + async helpers. allowTypeImports lets `import type` through (types have no wrapper
 	// equivalent). NOT auto-fixable — convert by hand. The wrapper itself + sync-bound files are exempted in lib's eslint.config.ts.
@@ -49,27 +121,80 @@ const errors = {
 // severity pass already downgrades fixable rules automatically; the fixable style rules live here only
 // because they carry Brian's custom OPTIONS — the `warn` severity keeps them consistent with that pass.
 const warnings = {
-	"ts/no-use-before-define": ["warn", { "functions": false }],
-	"max-depth": ["warn", { "max": 5 }],
+	"ts/no-use-before-define": [
+		"warn",
+		{ "functions": false }
+	],
+	"max-depth": [
+		"warn",
+		{ "max": 5 }
+	],
 	"curly": ["warn", "all"], // require braces on ALL control statements. The unbraced beside one-liners in the existing source are AI artifacts, not Brian's style. Conflict-free now that antfu/if-newline is disabled (it was the rule that split one-liners onto a new line, oscillating with nonblock-statement-body-position:beside)
-	"style/no-multi-spaces": ["warn", { "ignoreEOLComments": true }], // clean stray runs (merge artifacts, accidental double-spaces) but leave aligned trailing // comments alone
+	"style/no-multi-spaces": [
+		"warn",
+		{ "ignoreEOLComments": true }
+	], // clean stray runs (merge artifacts, accidental double-spaces) but leave aligned trailing // comments alone
 	"object-shorthand": ["warn", "never"], // always long-form — `{ foo: foo }` not `{ foo }`, `key: function() {}` not `key() {}` — for properties AND methods alike
-	"style/generator-star-spacing": ["warn", { "before": true, "after": false }], // star glued to the NAME everywhere: `public *entries()` and `function *foo()` (antfu's default is `public* entries` / `function* foo`)
+	"style/generator-star-spacing": [
+		"warn",
+		{ "before": true, "after": false }
+	], // star glued to the NAME everywhere: `public *entries()` and `function *foo()` (antfu's default is `public* entries` / `function* foo`)
 
 	// fixable style rules — warn (auto-fixed on save, hidden in IDE) but carrying Brian's custom options:
 	"style/array-bracket-newline": ["warn", "consistent"],
-	"style/array-element-newline": ["warn", { "consistent": true, "multiline": true }],
+	"style/array-element-newline": [
+		"warn",
+		{ "consistent": true, "multiline": true }
+	],
 	"style/function-call-argument-newline": ["warn", "consistent"],
 	"style/function-paren-newline": ["warn", "consistent"],
-	"style/space-before-function-paren": ["warn", { "anonymous": "never", "named": "never", "asyncArrow": "always" }], // object form (not the string "never") so it only touches the 3 function types — leaves `catch (error)` spacing to Brian. asyncArrow "always" → `async (range) =>` keeps the space between `async` and the paren
+	"style/space-before-function-paren": [
+		"warn",
+		{ "anonymous": "never", "named": "never", "asyncArrow": "always" }
+	], // object form (not the string "never") so it only touches the 3 function types — leaves `catch (error)` spacing to Brian. asyncArrow "always" → `async (range) =>` keeps the space between `async` and the paren
 	"style/quote-props": ["warn", "always"],
 	"style/comma-dangle": ["warn", "never"],
-	"style/brace-style": ["warn", "1tbs", { "allowSingleLine": true }], // `} else {` on one line, not antfu's stroustrup (else on its own line)
+	"style/brace-style": [
+		"warn",
+		"1tbs",
+		{ "allowSingleLine": true }
+	], // `} else {` on one line, not antfu's stroustrup (else on its own line)
 	"style/arrow-parens": ["warn", "always"], // keep parens around single arrow params — don't strip them (antfu's as-needed)
-	"style/operator-linebreak": ["warn", "before", { "overrides": { "=": "after" } }], // keep antfu's break-before for most operators, but assignment `=` stays at the END of the line, not the start of the next
-	"style/object-property-newline": ["warn", { "allowAllPropertiesOnSameLine": true }],
-	"style/padding-line-between-statements": ["warn", { "blankLine": "always", "prev": "*", "next": "return" }, { "blankLine": "always", "prev": ["const", "let", "var"], "next": "*" }, { "blankLine": "any", "prev": ["const", "let", "var"], "next": ["const", "let", "var"] }, { "blankLine": "always", "prev": "directive", "next": "*" }, { "blankLine": "always", "prev": "import", "next": "*" }, { "blankLine": "any", "prev": "import", "next": "import" }, { "blankLine": "always", "prev": "multiline-block-like", "next": "*" }],
-	"prefer-destructuring": ["warn", { "AssignmentExpression": { "array": false, "object": false } }]
+	"style/operator-linebreak": [
+		"warn",
+		"before",
+		{
+			"overrides": { "=": "after" }
+		}
+	], // keep antfu's break-before for most operators, but assignment `=` stays at the END of the line, not the start of the next
+	"style/object-property-newline": [
+		"warn",
+		{ "allowAllPropertiesOnSameLine": true }
+	],
+	"style/padding-line-between-statements": [
+		"warn",
+		{ "blankLine": "always", "prev": "*", "next": "return" },
+		{
+			"blankLine": "always",
+			"prev": ["const", "let", "var"],
+			"next": "*"
+		},
+		{
+			"blankLine": "any",
+			"prev": ["const", "let", "var"],
+			"next": ["const", "let", "var"]
+		},
+		{ "blankLine": "always", "prev": "directive", "next": "*" },
+		{ "blankLine": "always", "prev": "import", "next": "*" },
+		{ "blankLine": "any", "prev": "import", "next": "import" },
+		{ "blankLine": "always", "prev": "multiline-block-like", "next": "*" }
+	],
+	"prefer-destructuring": [
+		"warn",
+		{
+			"AssignmentExpression": { "array": false, "object": false }
+		}
+	]
 };
 
 // downgrades = a plain error→warn severity flip and NOTHING else (no options). Just "I don't want this loud."
@@ -228,7 +353,9 @@ function repositoryRoot(directory: string, cwd: string): string {
 	let root = directory;
 
 	if (!existsSync(path.join(directory, ".git"))) {
-		root = parent === directory ? cwd : repositoryRoot(parent, cwd);
+		root = parent === directory
+			? cwd
+			: repositoryRoot(parent, cwd);
 	}
 
 	roots.set(directory, root);
@@ -247,7 +374,12 @@ function spanPrefix(file: string, cwd: string): string {
 		folders.shift();
 	}
 
-	return [...folders, ...name === "index" || name === "extension" || name === folders.at(-1) ? [] : [name]].join(".");
+	return [
+		...folders,
+		...name === "index" || name === "extension" || name === folders.at(-1)
+			? []
+			: [name]
+	].join(".");
 }
 
 /** A span name's last part: what it does. */
@@ -277,16 +409,22 @@ function nameOf(call: Rule.Node): { "name": Expression; "first": Expression } | 
 		first = first.left as Expression;
 	}
 
-	return name === undefined || first === undefined ? undefined : { "name": name, "first": first };
+	return name === undefined || first === undefined
+		? undefined
+		: { "name": name, "first": first };
 }
 
 /** The text a name opens with: a string's, or a template's up to its first `${`. Undefined for a value. */
 function openingText(first: Expression): string | undefined {
 	if (first.type === "Literal") {
-		return typeof first.value === "string" ? first.value : undefined;
+		return typeof first.value === "string"
+			? first.value
+			: undefined;
 	}
 
-	return first.type === "TemplateLiteral" ? first.quasis[0]?.value.raw ?? "" : undefined;
+	return first.type === "TemplateLiteral"
+		? first.quasis[0]?.value.raw ?? ""
+		: undefined;
 }
 
 const spanNames: Rule.RuleModule = {
@@ -298,9 +436,12 @@ const spanNames: Rule.RuleModule = {
 	},
 	"create": function(context) {
 		const prefix = spanPrefix(context.physicalFilename, context.cwd);
-		const head = prefix === "" ? "" : prefix + ".";
+		const head = prefix === ""
+			? ""
+			: prefix + ".";
 
 		return {
+			// eslint-disable-next-line ts/naming-convention -- ESLint calls a visitor by its AST node type.
 			"CallExpression": function(call) {
 				const found = nameOf(call);
 
@@ -312,7 +453,12 @@ const spanNames: Rule.RuleModule = {
 				const text = openingText(first);
 				// Fixed when the word can be kept; a whole name with no word after its last dot is only reported.
 				const report = (fix: Rule.ReportFixer | null): void => {
-					context.report({ "node": name, "messageId": "place", "data": { "head": head }, "fix": fix });
+					context.report({
+						"node": name,
+						"messageId": "place",
+						"data": { "head": head },
+						"fix": fix
+					});
 				};
 
 				if (text === undefined) {
@@ -396,7 +542,9 @@ for (const [id, value] of Object.entries(js.configs.all?.rules ?? {})) {
 
 for (const config of tseslint.configs.all) {
 	for (const [id, value] of Object.entries(config.rules ?? {})) {
-		want[id.startsWith("@typescript-eslint/") ? `ts/${id.slice(19)}` : id] = value;
+		want[id.startsWith("@typescript-eslint/")
+			? `ts/${id.slice(19)}`
+			: id] = value;
 	}
 }
 
@@ -405,7 +553,9 @@ for (const rule of Object.keys(stylePlugin?.rules ?? {})) {
 }
 
 function isOff(value: unknown): boolean {
-	const level = Array.isArray(value) ? value[0] : value;
+	const level = Array.isArray(value)
+		? value[0]
+		: value;
 
 	return level === "off" || level === 0;
 }
@@ -416,15 +566,14 @@ const tsFill: Record<string, unknown> = {};
 const srcFill: Record<string, unknown> = {};
 
 for (const [id, value] of Object.entries(want)) {
-	if (id in antfuRules || isOff(value) || isDeprecated(id)) {
-		continue; // skip antfu's own decisions, disabled defaults, and RETIRED rules (e.g. @stylistic jsx-indent)
-	}
+	// skip antfu's own decisions, disabled defaults, and RETIRED rules (e.g. @stylistic jsx-indent)
+	const skipped = id in antfuRules || isOff(value) || isDeprecated(id);
 
-	if (id.startsWith("ts/")) {
+	if (!skipped && id.startsWith("ts/")) {
 		if (tsPlugin?.rules?.[id.slice(3)] !== undefined) {
 			tsFill[id] = value;
 		}
-	} else {
+	} else if (!skipped) {
 		srcFill[id] = value;
 	}
 }
@@ -439,13 +588,9 @@ const coreNames = new Set(Object.keys(js.configs.all?.rules ?? {}));
 const supersede: Record<string, "off"> = {};
 
 for (const rule of Object.keys(tsPlugin?.rules ?? {})) {
-	if (!coreNames.has(rule)) {
-		continue;
-	}
-
 	const tsId = `ts/${rule}`;
 
-	if ((tsId in antfuRules && !isOff(antfuRules[tsId])) || tsId in tsFill) {
+	if (coreNames.has(rule) && ((tsId in antfuRules && !isOff(antfuRules[tsId])) || tsId in tsFill)) {
 		supersede[rule] = "off";
 	}
 }
@@ -482,10 +627,21 @@ function hushFixable<T extends { "rules"?: Record<string, unknown> }>(block: T):
 	const rules: Record<string, unknown> = {};
 
 	for (const [id, value] of Object.entries(block.rules)) {
-		const level = Array.isArray(value) ? value[0] : value;
+		const level = Array.isArray(value)
+			? value[0]
+			: value;
 		const enabled = level !== "off" && level !== 0;
 
-		rules[id] = enabled && fixable(id) ? (Array.isArray(value) ? ["warn", ...value.slice(1)] : "warn") : value;
+		if (!enabled || !fixable(id)) {
+			rules[id] = value;
+		} else if (Array.isArray(value)) {
+			rules[id] = [
+				"warn",
+				...value.slice(1)
+			];
+		} else {
+			rules[id] = "warn";
+		}
 	}
 
 	return { ...block, "rules": rules };
@@ -501,9 +657,17 @@ function ignoreIndentComments<T extends { "rules"?: Record<string, unknown> }>(b
 		return block;
 	}
 
-	const options = typeof indent[2] === "object" && indent[2] !== null ? { ...(indent[2] as Record<string, unknown>), "ignoreComments": true } : { "ignoreComments": true };
+	const options = typeof indent[2] === "object" && indent[2] !== null
+		? { ...(indent[2] as Record<string, unknown>), "ignoreComments": true }
+		: { "ignoreComments": true };
 
-	return { ...block, "rules": { ...block.rules, "style/indent": [indent[0], indent[1], options] } };
+	return {
+		...block,
+		"rules": {
+			...block.rules,
+			"style/indent": [indent[0], indent[1], options]
+		}
+	};
 }
 
 // perfectionist/sort-imports hoists imports (esp. split-out `import type`s) ABOVE a file-level doc comment that
@@ -517,9 +681,17 @@ function partitionImportsByComment<T extends { "rules"?: Record<string, unknown>
 		return block;
 	}
 
-	const options = typeof rule[1] === "object" && rule[1] !== null ? { ...(rule[1] as Record<string, unknown>), "partitionByComment": true } : { "partitionByComment": true };
+	const options = typeof rule[1] === "object" && rule[1] !== null
+		? { ...(rule[1] as Record<string, unknown>), "partitionByComment": true }
+		: { "partitionByComment": true };
 
-	return { ...block, "rules": { ...block.rules, "perfectionist/sort-imports": [rule[0], options] } };
+	return {
+		...block,
+		"rules": {
+			...block.rules,
+			"perfectionist/sort-imports": [rule[0], options]
+		}
+	};
 }
 
 // A disabled rule must be turned off wherever it's currently ENABLED — else the "off" either misses the rule
@@ -549,13 +721,25 @@ function enablingFiles(id: string): unknown[] | null {
 		files.push(GLOB_TS, GLOB_TSX);
 	}
 
-	return files.length > 0 ? files : [GLOB_SRC];
+	return files.length > 0
+		? files
+		: [GLOB_SRC];
 }
 
-const disabledBlocks = Object.entries({ ...disabled, ...stupid }).map(([id, value]) => {
+const disabledBlocks = Object.entries({
+	...disabled,
+	...stupid
+}).map(([id, value]) => {
 	const files = enablingFiles(id);
 
-	return files === null ? { "rules": { [id]: value } } : { "files": files, "rules": { [id]: value } };
+	return files === null
+		? {
+				"rules": { [id]: value }
+			}
+		: {
+				"files": files,
+				"rules": { [id]: value }
+			};
 });
 
 // Brian writes JSON-in-YAML (flow `{ }`/`[ ]`, quoted, inner-spaced) — configure the yaml plugin to ENFORCE
@@ -588,7 +772,7 @@ const yamlRules = {
 const jsoncFiles: unknown[] = [];
 
 for (const config of configs) {
-	if (config.files !== undefined && (config.rules ?? {})["jsonc/indent"] !== undefined) {
+	if (config.files !== undefined && config.rules?.["jsonc/indent"] !== undefined) {
 		for (const file of config.files as unknown[]) {
 			if (!jsoncFiles.includes(file)) {
 				jsoncFiles.push(file);
@@ -597,7 +781,12 @@ for (const config of configs) {
 	}
 }
 
-const L4 = { ...errors, ...warnings, ...downgrades, ...unsure };
+const L4 = {
+	...errors,
+	...warnings,
+	...downgrades,
+	...unsure
+};
 const l4For = (ts: boolean) => Object.fromEntries(Object.entries(L4).filter(([id]) => id.startsWith("ts/") === ts));
 
 // squelched: severity-only blocks AFTER L4 so ESLint's flat-config merge keeps each rule's options and just
@@ -610,8 +799,16 @@ const squelchFor = (ts: boolean) => Object.fromEntries(Object.entries(squelched)
 // doesn't declare: a stylesheet on a design system's tokens reads them from the system's own.
 const CSS_FILES = ["**/*.css"];
 const cssRules = {
-	...Object.fromEntries(Object.keys(css.configs.recommended.rules).map((id) => [id, (css.rules[id.slice("css/".length) as keyof typeof css.rules]?.meta as { "fixable"?: unknown } | undefined)?.fixable === undefined ? "error" : "warn"])),
-	"css/no-invalid-properties": ["error", { "allowUnknownVariables": true }]
+	...Object.fromEntries(Object.keys(css.configs.recommended.rules).map((id) => [
+		id,
+		(css.rules[id.slice("css/".length) as keyof typeof css.rules]?.meta as { "fixable"?: unknown } | undefined)?.fixable === undefined
+			? "error"
+			: "warn"
+	])),
+	"css/no-invalid-properties": [
+		"error",
+		{ "allowUnknownVariables": true }
+	]
 };
 
 /** A config with no `files` applies to every file, a stylesheet too, where JavaScript's rules can't run: so it leaves
@@ -620,37 +817,103 @@ const cssRules = {
 function leaveCssOut<T extends { "files"?: unknown; "ignores"?: string[] }>(config: T): T {
 	const globalIgnore = Object.keys(config).every((key) => key === "ignores" || key === "name");
 
-	return config.files !== undefined || globalIgnore ? config : { ...config, "ignores": [...config.ignores ?? [], ...CSS_FILES] };
+	return config.files !== undefined || globalIgnore
+		? config
+		: {
+				...config,
+				"ignores": [
+					...config.ignores ?? [],
+					...CSS_FILES
+				]
+			};
 }
 
 export default [
 	...configs.map(hushFixable).map(ignoreIndentComments).map(partitionImportsByComment).map(leaveCssOut),
-	hushFixable({ "files": [GLOB_SRC], "rules": srcFill }),
-	hushFixable({ "files": [GLOB_TS, GLOB_TSX], "rules": tsFill }),
-	{ "files": [GLOB_TS, GLOB_TSX], "rules": supersede },
+	hushFixable({
+		"files": [GLOB_SRC],
+		"rules": srcFill
+	}),
+	hushFixable({
+		"files": [GLOB_TS, GLOB_TSX],
+		"rules": tsFill
+	}),
+	{
+		"files": [GLOB_TS, GLOB_TSX],
+		"rules": supersede
+	},
 	// Brian's L4: type-aware ts/* rules → TS only; style/core/node/unicorn → ALL code, so .js files get his
 	// preferences (comma-dangle:never, his newline rules, tabs…) instead of falling back to antfu's JS defaults.
-	{ "files": [GLOB_SRC], "rules": l4For(false) },
-	{ "files": [GLOB_TS, GLOB_TSX], "rules": l4For(true) },
+	{
+		"files": [GLOB_SRC],
+		"rules": l4For(false)
+	},
+	{
+		"files": [GLOB_TS, GLOB_TSX],
+		"rules": l4For(true)
+	},
 	// squelched → warn (severity-only, options preserved): unblock CI now, fix + promote back later.
-	{ "files": [GLOB_SRC], "rules": squelchFor(false) },
-	{ "files": [GLOB_TS, GLOB_TSX], "rules": squelchFor(true) },
+	{
+		"files": [GLOB_SRC],
+		"rules": squelchFor(false)
+	},
+	{
+		"files": [GLOB_TS, GLOB_TSX],
+		"rules": squelchFor(true)
+	},
 	...disabledBlocks,
-	...(yamlFiles.length > 0 ? [{ "files": yamlFiles, "rules": yamlRules }] : []),
-	...(jsoncFiles.length > 0 ? [{ "files": jsoncFiles, "rules": { "jsonc/indent": ["warn", 2] } }] : []),
-	{ "files": CSS_FILES, "plugins": { "css": css }, "language": "css/css", "rules": cssRules },
+	...(yamlFiles.length > 0
+		? [
+				{ "files": yamlFiles, "rules": yamlRules }
+			]
+		: []),
+	...(jsoncFiles.length > 0
+		? [
+				{
+					"files": jsoncFiles,
+					"rules": {
+						"jsonc/indent": ["warn", 2]
+					}
+				}
+			]
+		: []),
+	{
+		"files": CSS_FILES,
+		"plugins": { "css": css },
+		"language": "css/css",
+		"rules": cssRules
+	},
 	// An error though it fixes itself: a moved file's names are wrong until fixed, and only an error stops CI.
-	{ "files": [GLOB_SRC], "plugins": { "logger": { "rules": { "span-names": spanNames } } }, "rules": { "logger/span-names": "error" } }
+	{
+		"files": [GLOB_SRC],
+		"plugins": {
+			"logger": {
+				"rules": { "span-names": spanNames }
+			}
+		},
+		"rules": { "logger/span-names": "error" }
+	}
 ];
 
 // Run as itself (`npx tsx util/eslint.ts`): not isEntry, since ESLint's config loader can't resolve util's alias.
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === import.meta.filename) {
+	// eslint-disable-next-line no-void -- Unlike isEntry, a build keeps this check, so a top-level await here would stay in the bundle.
 	void (async function() {
 		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 		const { Linter } = await import("eslint");
 		const root = repositoryRoot(import.meta.dirname, process.cwd());
 		const linter = new Linter({ "cwd": root });
-		const fixed = (file: string, code: string): string => linter.verifyAndFix(code, [{ "files": ["**/*.ts", "**/*.tsx"], "plugins": { "logger": { "rules": { "span-names": spanNames } } }, "rules": { "logger/span-names": "error" } }], path.join(root, file)).output;
+		const fixed = (file: string, code: string): string => linter.verifyAndFix(code, [
+			{
+				"files": ["**/*.ts", "**/*.tsx"],
+				"plugins": {
+					"logger": {
+						"rules": { "span-names": spanNames }
+					}
+				},
+				"rules": { "logger/span-names": "error" }
+			}
+		], path.join(root, file)).output;
 
 		// The place from the path: a leading packages/ and any src/ out; index, extension and a folder's namesake drop.
 		assert.equal(spanPrefix(path.join(root, "packages/editor/extensions/history/ledger.ts"), root), "editor.extensions.history.ledger");

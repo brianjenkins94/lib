@@ -1,5 +1,5 @@
-import type { BrowserContext, Response } from "playwright";
 import type { Observation } from "@brianjenkins94/util/discovery/accumulate";
+import type { BrowserContext, Response } from "playwright";
 
 // This CDP adapter emits the pipeline's native `Observation` (see ../discovery/accumulate) directly, so a
 // consumer can feed capture straight into accumulate() with no per-consumer field rename in between.
@@ -30,9 +30,13 @@ function parseQuery(url: string): Record<string, string> | undefined {
 		return undefined;
 	}
 
-	const entries = [...new URLSearchParams(url.slice(index + 1)).entries()];
+	const entries = [
+		...new URLSearchParams(url.slice(index + 1)).entries()
+	];
 
-	return entries.length === 0 ? undefined : Object.fromEntries(entries);
+	return entries.length === 0
+		? undefined
+		: Object.fromEntries(entries);
 }
 
 /** True if a body looks like real data worth surfacing — filters trivial ack/ping responses. */
@@ -95,7 +99,11 @@ export function startCapture(
 			let requestBody: unknown;
 
 			if (postData !== null) {
-				try { requestBody = JSON.parse(postData); } catch { requestBody = postData; }
+				try {
+					requestBody = JSON.parse(postData);
+				} catch {
+					requestBody = postData;
+				}
 			}
 
 			const record: Observation = {
@@ -118,5 +126,8 @@ export function startCapture(
 
 	context.on("response", onResponse);
 
-	return { "captured": captured, "stop": () => { context.off("response", onResponse); } };
+	return {
+		"captured": captured,
+		"stop": () => { context.off("response", onResponse); }
+	};
 }

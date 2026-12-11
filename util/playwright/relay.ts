@@ -16,8 +16,12 @@ export async function relayWebSocket(context: BrowserContext, pattern: RegExp | 
 				upstream.send(message);
 			}
 		});
-		upstream.addEventListener("message", (event) => { route.send(event.data as string); });
-		upstream.addEventListener("close", () => { void route.close(); });
+		upstream.addEventListener("message", (event) => {
+			route.send(event.data as string);
+		});
+		upstream.addEventListener("close", async () => {
+			await route.close();
+		});
 		route.onMessage((message) => {
 			if (upstream.readyState === WebSocket.OPEN) {
 				upstream.send(message);
@@ -25,6 +29,8 @@ export async function relayWebSocket(context: BrowserContext, pattern: RegExp | 
 				queued.push(message);
 			}
 		});
-		route.onClose(() => { upstream.close(); });
+		route.onClose(() => {
+			upstream.close();
+		});
 	});
 }

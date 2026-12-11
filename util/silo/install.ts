@@ -29,10 +29,17 @@ const EXACT = /^=?v?(\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)$/u;
  *  `npm:real@1.2.3` (the real package's) — or undefined: a range, a tag, `latest`, a URL, a path, git. */
 export function exactPin(name: string, spec: string): Pin | undefined {
 	const alias = /^npm:((?:@[^/@]+\/)?[^@]+)@(.+)$/u.exec(spec.trim());
-	const [real, wanted] = alias === null ? [name, spec.trim()] : [alias[1], alias[2]];
+	const [real, wanted] = alias === null
+		? [
+				name,
+				spec.trim()
+			]
+		: [alias[1], alias[2]];
 	const version = EXACT.exec(wanted)?.[1];
 
-	return version === undefined ? undefined : { "name": real, "version": version };
+	return version === undefined
+		? undefined
+		: { "name": real, "version": version };
 }
 
 /** What a manifest pins: its dependencies, devDependencies and optionalDependencies given an exact version (not its
@@ -42,7 +49,9 @@ export function pinsOf(manifest: Record<string, unknown>): Pin[] {
 
 	for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
 		for (const [name, spec] of Object.entries((manifest[field] ?? {}) as Record<string, unknown>)) {
-			const pin = typeof spec === "string" ? exactPin(name, spec) : undefined;
+			const pin = typeof spec === "string"
+				? exactPin(name, spec)
+				: undefined;
 
 			if (pin !== undefined) {
 				pins.push(pin);
@@ -58,7 +67,9 @@ export function pinsOf(manifest: Record<string, unknown>): Pin[] {
 export function pinOfRequest(request: string): Pin | undefined {
 	const at = request.lastIndexOf("@");
 
-	return at <= 0 ? undefined : exactPin(request.slice(0, at), request.slice(at + 1));
+	return at <= 0
+		? undefined
+		: exactPin(request.slice(0, at), request.slice(at + 1));
 }
 
 /** The folders `pattern` (a workspace's `packages/*`, `apps/**`, `components/editor`) names under `root`. */
@@ -84,7 +95,9 @@ function expand(root: string, pattern: string): string[] {
 			} else if (segment.includes("*")) {
 				const matches = new RegExp(`^${segment.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/gu, "\\$&")).join("[^/]*")}$`, "u");
 
-				for (const entry of existsSync(directory) ? readdirSync(directory, { "withFileTypes": true }) : []) {
+				for (const entry of existsSync(directory)
+					? readdirSync(directory, { "withFileTypes": true })
+					: []) {
 					if (entry.isDirectory() && entry.name !== "node_modules" && matches.test(entry.name)) {
 						next.push(path.join(directory, entry.name));
 					}
@@ -127,7 +140,9 @@ function workspacePatterns(root: string, manifest: Record<string, unknown>): str
 
 	const { workspaces } = manifest;
 
-	return Array.isArray(workspaces) ? workspaces as string[] : (workspaces as { "packages"?: string[] } | undefined)?.packages ?? [];
+	return Array.isArray(workspaces)
+		? workspaces as string[]
+		: (workspaces as { "packages"?: string[] } | undefined)?.packages ?? [];
 }
 
 /** Every pin in the project at `root` and its workspace's packages: each name@version once. */
@@ -135,13 +150,18 @@ export function workspacePins(root: string): Pin[] {
 	const read = (directory: string): Record<string, unknown> | undefined => {
 		const file = path.join(directory, "package.json");
 
-		return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown> : undefined;
+		return existsSync(file)
+			? JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>
+			: undefined;
 	};
 
 	const manifest = read(root) ?? {};
 	const patterns = workspacePatterns(root, manifest);
 	const excluded = new Set(patterns.filter((pattern) => pattern.startsWith("!")).flatMap((pattern) => expand(root, pattern.slice(1))));
-	const folders = [root, ...patterns.filter((pattern) => !pattern.startsWith("!")).flatMap((pattern) => expand(root, pattern))].filter((folder) => !excluded.has(folder));
+	const folders = [
+		root,
+		...patterns.filter((pattern) => !pattern.startsWith("!")).flatMap((pattern) => expand(root, pattern))
+	].filter((folder) => !excluded.has(folder));
 	const pins = new Map<string, Pin>();
 
 	for (const folder of new Set(folders)) {
@@ -150,7 +170,9 @@ export function workspacePins(root: string): Pin[] {
 		}
 	}
 
-	return [...pins.values()].toSorted((one, other) => `${one.name}@${one.version}`.localeCompare(`${other.name}@${other.version}`));
+	return [
+		...pins.values()
+	].toSorted((one, other) => `${one.name}@${one.version}`.localeCompare(`${other.name}@${other.version}`));
 }
 
 /** How a project installs, by its lockfile: npm's first (a project installed with npm here and pnpm in CI has both),
@@ -164,7 +186,9 @@ export function packageManagerOf(root: string): "npm" | "pnpm" | "yarn" {
 		return "pnpm";
 	}
 
-	return existsSync(path.join(root, "yarn.lock")) ? "yarn" : "npm";
+	return existsSync(path.join(root, "yarn.lock"))
+		? "yarn"
+		: "npm";
 }
 
 /**
@@ -175,13 +199,29 @@ export function packageManagerOf(root: string): "npm" | "pnpm" | "yarn" {
  */
 export function installCommand(manager: "npm" | "pnpm", packages: string[], minutes: number, pins: Pin[], now = Date.now()): string[] {
 	if (manager === "pnpm") {
-		return [packages.length === 0 ? "install" : "add", ...packages, `--config.minimum-release-age=${Math.round(minutes)}`, `--config.global-pnpmfile=${PNPMFILE}`, ...pins.map(({ name, version }) => `--config.minimum-release-age-exclude=${name}@${version}`)];
+		return [
+			packages.length === 0
+				? "install"
+				: "add",
+			...packages,
+			`--config.minimum-release-age=${Math.round(minutes)}`,
+			`--config.global-pnpmfile=${PNPMFILE}`,
+			...pins.map(({ name, version }) => `--config.minimum-release-age-exclude=${name}@${version}`)
+		];
 	}
 
-	return ["install", ...packages, `--before=${new Date(now - minutes * 60 * 1000).toISOString()}`, ...[...new Set(pins.map(({ name }) => name))].map((name) => `--min-release-age-exclude=${name}`)];
+	return [
+		"install",
+		...packages,
+		`--before=${new Date(now - minutes * 60 * 1000).toISOString()}`,
+		...[
+			...new Set(pins.map(({ name }) => name))
+		].map((name) => `--min-release-age-exclude=${name}`)
+	];
 }
 
 if (process.argv[1] === url.fileURLToPath(import.meta.url)) {
+	// eslint-disable-next-line no-void -- This module imports only Node's own, so its entry check isn't util/env's isEntry, which a build turns false: a top-level await here would stay in a bundle.
 	void (async function() {
 		const assert = (await import("node:assert")).strict;
 		const fs = await import("node:fs");
@@ -192,7 +232,20 @@ if (process.argv[1] === url.fileURLToPath(import.meta.url)) {
 		assert.deepEqual(exactPin("a", "=1.2.3-beta.1"), { "name": "a", "version": "1.2.3-beta.1" });
 		assert.deepEqual(exactPin("alias", "npm:@scope/real@2.0.0"), { "name": "@scope/real", "version": "2.0.0" });
 
-		for (const spec of ["^1.2.3", "~1.2.3", "1.x", ">=1.2.3", "latest", "next", "*", "", "file:../x", "https://x/y.tgz", "github:a/b", "npm:real@^2"]) {
+		for (const spec of [
+			"^1.2.3",
+			"~1.2.3",
+			"1.x",
+			">=1.2.3",
+			"latest",
+			"next",
+			"*",
+			"",
+			"file:../x",
+			"https://x/y.tgz",
+			"github:a/b",
+			"npm:real@^2"
+		]) {
 			assert.equal(exactPin("a", spec), undefined, spec);
 		}
 
@@ -207,26 +260,62 @@ if (process.argv[1] === url.fileURLToPath(import.meta.url)) {
 			fs.writeFileSync(path.join(root, file), JSON.stringify(json));
 		};
 
-		write("package.json", { "devDependencies": { "typescript": "7.1.0-beta", "tsx": "^4.0.0" } });
+		write("package.json", {
+			"devDependencies": { "typescript": "7.1.0-beta", "tsx": "^4.0.0" }
+		});
 		fs.writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - \"contrib\"\n  - '!packages/old'\nlinkWorkspacePackages: true\n");
-		write("packages/a/package.json", { "dependencies": { "rolldown": "1.2.13", "vite": "latest" }, "peerDependencies": { "react": "18.3.1" } });
-		write("packages/old/package.json", { "dependencies": { "left-pad": "1.0.0" } });
-		write("contrib/package.json", { "optionalDependencies": { "fsevents": "2.3.3" }, "dependencies": { "rolldown": "1.2.13" } });
+		write("packages/a/package.json", {
+			"dependencies": { "rolldown": "1.2.13", "vite": "latest" },
+			"peerDependencies": { "react": "18.3.1" }
+		});
+		write("packages/old/package.json", {
+			"dependencies": { "left-pad": "1.0.0" }
+		});
+		write("contrib/package.json", {
+			"optionalDependencies": { "fsevents": "2.3.3" },
+			"dependencies": { "rolldown": "1.2.13" }
+		});
 
-		assert.deepEqual(workspacePins(root), [{ "name": "fsevents", "version": "2.3.3" }, { "name": "rolldown", "version": "1.2.13" }, { "name": "typescript", "version": "7.1.0-beta" }]);
+		assert.deepEqual(workspacePins(root), [
+			{ "name": "fsevents", "version": "2.3.3" },
+			{ "name": "rolldown", "version": "1.2.13" },
+			{ "name": "typescript", "version": "7.1.0-beta" }
+		]);
 		fs.rmSync(root, { "recursive": true, "force": true });
 
 		// The managers' arguments: the age as each takes it, an exclusion per pin (npm's by name, once).
-		const pins = [{ "name": "rolldown", "version": "1.2.13" }, { "name": "rolldown", "version": "1.2.14" }];
+		const pins = [
+			{ "name": "rolldown", "version": "1.2.13" },
+			{ "name": "rolldown", "version": "1.2.14" }
+		];
 
-		assert.deepEqual(installCommand("pnpm", [], 10080, pins), ["install", "--config.minimum-release-age=10080", `--config.global-pnpmfile=${PNPMFILE}`, "--config.minimum-release-age-exclude=rolldown@1.2.13", "--config.minimum-release-age-exclude=rolldown@1.2.14"]);
-		assert.deepEqual(installCommand("pnpm", ["zod@4.1.0"], 10080, []), ["add", "zod@4.1.0", "--config.minimum-release-age=10080", `--config.global-pnpmfile=${PNPMFILE}`]);
+		assert.deepEqual(installCommand("pnpm", [], 10080, pins), [
+			"install",
+			"--config.minimum-release-age=10080",
+			`--config.global-pnpmfile=${PNPMFILE}`,
+			"--config.minimum-release-age-exclude=rolldown@1.2.13",
+			"--config.minimum-release-age-exclude=rolldown@1.2.14"
+		]);
+		assert.deepEqual(installCommand("pnpm", ["zod@4.1.0"], 10080, []), [
+			"add",
+			"zod@4.1.0",
+			"--config.minimum-release-age=10080",
+			`--config.global-pnpmfile=${PNPMFILE}`
+		]);
 
 		// pnpm's hook: `latest` is `*`, so a too-young latest goes back to the newest release, not a release candidate
 		// (hono's 5.0.0-rc.1, while 5.0.0 waited its week); a range, another tag or a peer is as written.
 		const { hooks } = await import(url.pathToFileURL(PNPMFILE).href) as { "hooks": { "readPackage": (manifest: Record<string, Record<string, string>>) => Record<string, Record<string, string>> } };
 
-		assert.deepEqual(hooks.readPackage({ "dependencies": { "hono": "latest", "zod": "^4" }, "devDependencies": { "typescript": "next" }, "peerDependencies": { "react": "latest" } }), { "dependencies": { "hono": "*", "zod": "^4" }, "devDependencies": { "typescript": "next" }, "peerDependencies": { "react": "latest" } });
+		assert.deepEqual(hooks.readPackage({
+			"dependencies": { "hono": "latest", "zod": "^4" },
+			"devDependencies": { "typescript": "next" },
+			"peerDependencies": { "react": "latest" }
+		}), {
+			"dependencies": { "hono": "*", "zod": "^4" },
+			"devDependencies": { "typescript": "next" },
+			"peerDependencies": { "react": "latest" }
+		});
 		assert.deepEqual(installCommand("npm", [], 7 * 24 * 60, pins, Date.parse("2026-11-08T00:00:00Z")), ["install", "--before=2026-11-01T00:00:00.000Z", "--min-release-age-exclude=rolldown"]);
 
 		console.log("install: ok");

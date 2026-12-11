@@ -22,34 +22,38 @@ export interface Rule { readonly "label": string; readonly "re": RegExp }
 // from the entropy pass, not from an exhaustive catalog, so there's no 190-pattern maintenance treadmill.
 const RULES: readonly Rule[] = [
 	{ "label": "PRIVATE_KEY", "re": /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/gu },
-	{ "label": "JWT", "re": /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/gu },
+	{ "label": "JWT", "re": /\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/gu },
 	{ "label": "AWS_KEY", "re": /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/gu },
 	{ "label": "GITHUB_TOKEN", "re": /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/gu },
 	{ "label": "SLACK_TOKEN", "re": /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/gu },
 	{ "label": "STRIPE_KEY", "re": /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/gu },
-	{ "label": "ANTHROPIC_KEY", "re": /\bsk-ant-[A-Za-z0-9_-]{40,}\b/gu },
+	{ "label": "ANTHROPIC_KEY", "re": /\bsk-ant-[\w-]{40,}\b/gu },
 	{ "label": "OPENAI_KEY", "re": /\bsk-(?:proj-)?[A-Za-z0-9]{32,}\b/gu },
 	{ "label": "DB_URL", "re": /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^\s:/]+:[^\s@]+@/gu },
-	{ "label": "BEARER", "re": /\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/gu }
+	{ "label": "BEARER", "re": /\bBearer\s+[\w.~+/-]{16,}={0,2}/gu }
 ];
 
 // Candidate runs for the entropy pass — spans of secret-ish characters long enough to be worth testing.
-const TOKEN_RE = /[A-Za-z0-9+/=_-]{16,}/gu;
+const TOKEN_RE = /[\w+/=-]{16,}/gu;
 
 /** Shannon entropy in bits/char (0–8); higher = more random. Adapted from redactum (MIT). */
 export function entropy(value: string): number {
-	if (value.length === 0) { return 0; }
+	if (value.length === 0) {
+		return 0;
+	}
 
 	const counts = new Map<string, number>();
 
-	for (const ch of value) { counts.set(ch, (counts.get(ch) ?? 0) + 1); }
+	for (const ch of value) {
+		counts.set(ch, (counts.get(ch) ?? 0) + 1);
+	}
 
 	let bits = 0;
 
 	for (const count of counts.values()) {
-		const p = count / value.length;
+		const share = count / value.length;
 
-		bits -= p * Math.log2(p);
+		bits -= share * Math.log2(share);
 	}
 
 	return bits;
@@ -58,14 +62,26 @@ export function entropy(value: string): number {
 /** Probably a secret: high entropy, or moderate entropy with ≥3 character classes. Adapted from
  *  redactum (MIT). */
 export function looksLikeSecret(token: string, minLength = 16): boolean {
-	if (token.length < minLength) { return false; }
+	if (token.length < minLength) {
+		return false;
+	}
 
 	const bits = entropy(token);
 
-	if (bits > 4.5) { return true; }
-	if (bits < 3.5) { return false; }
+	if (bits > 4.5) {
+		return true;
+	}
 
-	const classes = [/[a-z]/u, /[A-Z]/u, /[0-9]/u, /[^A-Za-z0-9]/u].filter((re) => re.test(token)).length;
+	if (bits < 3.5) {
+		return false;
+	}
+
+	const classes = [
+		/[a-z]/u,
+		/[A-Z]/u,
+		/\d/u,
+		/[^A-Za-z0-9]/u
+	].filter((re) => re.test(token)).length;
 
 	return classes >= 3;
 }
@@ -94,7 +110,12 @@ export function redactString(text: string, options: RedactOptions = {}): string 
 		for (const match of text.matchAll(rule.re)) {
 			const start = match.index ?? 0;
 
-			spans.push({ start, "end": start + match[0].length, "label": rule.label, priority });
+			spans.push({
+				"start": start,
+				"end": start + match[0].length,
+				"label": rule.label,
+				"priority": priority
+			});
 		}
 	});
 
@@ -103,28 +124,40 @@ export function redactString(text: string, options: RedactOptions = {}): string 
 			if (looksLikeSecret(match[0], options.minEntropyLength ?? 16)) {
 				const start = match.index ?? 0;
 
-				spans.push({ start, "end": start + match[0].length, "label": "HIGH_ENTROPY", "priority": rules.length });
+				spans.push({
+					"start": start,
+					"end": start + match[0].length,
+					"label": "HIGH_ENTROPY",
+					"priority": rules.length
+				});
 			}
 		}
 	}
 
-	if (spans.length === 0) { return text; }
+	if (spans.length === 0) {
+		return text;
+	}
 
 	// Earliest start first; on a tie, higher priority (lower number = ruleset) and the longer span win.
-	spans.sort((a, b) => a.start - b.start || a.priority - b.priority || b.end - a.end);
+	spans.sort((left, right) => left.start - right.start || left.priority - right.priority || right.end - left.end);
 
 	const kept: Span[] = [];
 	let coveredTo = -1;
 
 	for (const span of spans) {
-		if (span.start >= coveredTo) { kept.push(span); coveredTo = span.end; }
+		if (span.start >= coveredTo) {
+			kept.push(span);
+			coveredTo = span.end;
+		}
 	}
 
 	let out = text;
 
-	for (let i = kept.length - 1; i >= 0; i--) {
-		const span = kept[i];
-		const mask = typeof replacement === "function" ? replacement(span.label) : replacement;
+	for (let index = kept.length - 1; index >= 0; index--) {
+		const span = kept[index];
+		const mask = typeof replacement === "function"
+			? replacement(span.label)
+			: replacement;
 
 		out = out.slice(0, span.start) + mask + out.slice(span.end);
 	}
@@ -137,17 +170,29 @@ export function redactObjectByContent<T>(value: T, options: RedactOptions = {}):
 	const seen = new WeakSet<object>();
 
 	const walk = (node: unknown): unknown => {
-		if (typeof node === "string") { return redactString(node, options); }
-		if (node === null || typeof node !== "object") { return node; }
-		if (seen.has(node)) { return node; }
+		if (typeof node === "string") {
+			return redactString(node, options);
+		}
+
+		if (node === null || typeof node !== "object") {
+			return node;
+		}
+
+		if (seen.has(node)) {
+			return node;
+		}
 
 		seen.add(node);
 
-		if (Array.isArray(node)) { return node.map(walk); }
+		if (Array.isArray(node)) {
+			return node.map(walk);
+		}
 
 		const out: Record<string, unknown> = {};
 
-		for (const [key, val] of Object.entries(node)) { out[key] = walk(val); }
+		for (const [key, val] of Object.entries(node)) {
+			out[key] = walk(val);
+		}
 
 		return out;
 	};
@@ -174,7 +219,9 @@ export async function createRedactor(paths: string[], censor: string | ((value: 
 			return isCircular;
 		},
 		"filterFn": function({ parent, property, value, key }) {
-			parent[property] = typeof censor === "function" ? censor(value, key) : censor;
+			parent[property] = typeof censor === "function"
+				? censor(value, key)
+				: censor;
 		}
 	});
 

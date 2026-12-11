@@ -1,7 +1,8 @@
 import type { Client } from "@opensearch-project/opensearch";
 import { log } from "./logger";
 
-export async function _search(client: Client, { index = undefined, aggs = undefined, range = undefined, filters = undefined, query = {}, scroll = undefined, size = undefined, sort = undefined, search_after = undefined, _source = undefined, filter_path = undefined, ...options } = {}) {
+// eslint-disable-next-line complexity -- Its defaults are the options a caller may leave out, and splitting them off would only scatter them.
+export async function _search(client: Client, { index = undefined, aggs = undefined, range = undefined, filters = undefined, query = {}, scroll = undefined, size = undefined, sort = undefined, "search_after": searchAfter = undefined, _source = undefined, "filter_path": filterPath = undefined, ...options } = {}) {
 	range ??= {
 		"@timestamp": {
 			"gte": new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - 90)).toISOString(),
@@ -9,7 +10,7 @@ export async function _search(client: Client, { index = undefined, aggs = undefi
 		}
 	};
 
-	const { should = [], must = [], must_not = [], ...fields } = filters;
+	const { should = [], must = [], "must_not": mustNot = [], ...fields } = filters;
 
 	filters = {
 		"filter": [
@@ -45,21 +46,23 @@ export async function _search(client: Client, { index = undefined, aggs = undefi
 		],
 		"should": should,
 		"must": must,
-		"must_not": must_not
+		"must_not": mustNot
 	};
 
 	const response = await client.search({
 		"index": index,
 		"_source": _source,
-		"filter_path": filter_path,
+		"filter_path": filterPath,
 		"body": {
 			...options,
 			"aggs": aggs,
 			"query": {
 				"bool": filters
 			},
-			"search_after": search_after,
-			"size": aggs !== undefined ? 0 : size,
+			"search_after": searchAfter,
+			"size": aggs !== undefined
+				? 0
+				: size,
 			"sort": sort
 		},
 		"scroll": scroll,
@@ -104,7 +107,9 @@ function transformFields({ filters, fields }) {
 										[`${key}.keyword`]: value
 									}
 								},
-								...value.map((value) => ({ "match_phrase": { [key]: value } }))
+								...value.map((value) => ({
+									"match_phrase": { [key]: value }
+								}))
 							],
 							"minimum_should_match": 1
 						}
@@ -129,12 +134,17 @@ function transformFields({ filters, fields }) {
 					// is the explicit form of the default (analyzed string → `.keyword`).
 					if (typeof value["keyword"] === "boolean") {
 						return [
-							[key, {
-								"terms": {
-									"field": value["keyword"] ? key + ".keyword" : key,
-									"order": "asc"
+							[
+								key,
+								{
+									"terms": {
+										"field": value["keyword"]
+											? key + ".keyword"
+											: key,
+										"order": "asc"
+									}
 								}
-							}]
+							]
 						];
 					}
 
@@ -213,10 +223,10 @@ function transformFields({ filters, fields }) {
 	// Detect numeric fields from range filters and strip .keyword suffix
 	const numericFields = new Set(
 		filters["must"]
-			.filter((f) => f.range)
-			.flatMap((f) => Object.entries(f.range)
-				.filter(([, v]) => Object.values(v).some((n) => typeof n === "number"))
-				.map(([k]) => k))
+			.filter((filter) => filter.range)
+			.flatMap((filter) => Object.entries(filter.range)
+				.filter(([, bounds]) => Object.values(bounds).some((bound) => typeof bound === "number"))
+				.map(([key]) => key))
 	);
 
 	for (const [key, value] of Object.entries(fields)) {
@@ -251,7 +261,9 @@ async function *streamFieldBuckets(client: Client, { index, field, value, filter
 								[field]: value
 							}
 						],
-						...(afterKey ? { "after": afterKey } : {})
+						...(afterKey
+							? { "after": afterKey }
+							: {})
 					}
 				}
 			},
@@ -263,7 +275,7 @@ async function *streamFieldBuckets(client: Client, { index, field, value, filter
 
 		({ "aggregations": { "composite_terms": { buckets, "after_key": afterKey } } } = body);
 
-		yield Object.fromEntries(buckets.map(({ "key": { [field]: k }, doc_count }) => [k, doc_count]));
+		yield Object.fromEntries(buckets.map(({ "key": { [field]: key }, "doc_count": count }) => [key, count]));
 	} while (afterKey !== undefined);
 }
 
@@ -307,8 +319,8 @@ export async function getUniqueFieldValues(client: Client, { index, range = unde
 			"size": size,
 			...options
 		})) {
-			for (const key in page) {
-				accumulated[key] = (accumulated[key] ?? 0) + page[key];
+			for (const [key, count] of Object.entries(page)) {
+				accumulated[key] = (accumulated[key] ?? 0) + count;
 			}
 		}
 
@@ -348,7 +360,9 @@ export async function getUniqueFieldCombinations(client: Client, { index, range 
 					"composite": {
 						"size": size,
 						"sources": sources,
-						...(afterKey ? { "after": afterKey } : {})
+						...(afterKey
+							? { "after": afterKey }
+							: {})
 					}
 				}
 			},
@@ -360,7 +374,7 @@ export async function getUniqueFieldCombinations(client: Client, { index, range 
 
 		({ "aggregations": { "composite_terms": { buckets, "after_key": afterKey } } } = body);
 
-		results.push(...buckets.map(({ key, doc_count }) => ({ ...key, doc_count })));
+		results.push(...buckets.map(({ key, "doc_count": count }) => ({ ...key, "doc_count": count })));
 
 		// A page shorter than `size` is composite's own signal that there are no more buckets — stop
 		// WITHOUT issuing the `after`-paginated next request. This both saves a round-trip and avoids a
@@ -381,9 +395,11 @@ export async function *streamSearch(client: Client, { index = undefined, range =
 
 	({ filters, fields } = transformFields({ "filters": filters, "fields": fields }));
 
-	const sort = [{ "@timestamp": "asc" }];
+	const sort = [
+		{ "@timestamp": "asc" }
+	];
 
-	let search_after;
+	let searchAfter;
 
 	do {
 		const { body, hits } = await _search(client, {
@@ -394,9 +410,13 @@ export async function *streamSearch(client: Client, { index = undefined, range =
 				"@timestamp": range
 			},
 			"sort": sort,
-			"search_after": search_after,
+			"search_after": searchAfter,
 			"_source": Object.keys(fields),
-			"filter_path": ["took", "hits.hits.sort", ...Object.keys(fields).map((field) => "hits.hits._source." + field)],
+			"filter_path": [
+				"took",
+				"hits.hits.sort",
+				...Object.keys(fields).map((field) => "hits.hits._source." + field)
+			],
 			"size": size
 		});
 
@@ -408,7 +428,7 @@ export async function *streamSearch(client: Client, { index = undefined, range =
 
 		yield hits;
 
-		search_after = hits.at(-1).sort;
+		searchAfter = hits.at(-1).sort;
 	} while (true);
 }
 
@@ -444,7 +464,11 @@ export async function *streamScrollSearch(client: Client, { index = undefined, r
 			{ "_doc": "asc" }
 		],
 		"_source": Object.keys(fields),
-		"filter_path": ["_scroll_id", "took", ...Object.keys(fields).map((field) => "hits.hits._source." + field)],
+		"filter_path": [
+			"_scroll_id",
+			"took",
+			...Object.keys(fields).map((field) => "hits.hits._source." + field)
+		],
 		"scroll": scroll,
 		"size": size
 	});
@@ -469,7 +493,10 @@ export async function *streamScrollSearch(client: Client, { index = undefined, r
 		scrollId = response.body["_scroll_id"];
 		hits = response.body["hits"]?.["hits"] ?? [];
 
-		log.info(`Received ${Object.values(response.body?.aggregations ?? {}).reduce((count, { buckets }) => count + buckets.length, 0) || hits.length} buckets in ${(response.body["took"] / 1000).toFixed(3)}s.`);
+		const aggregations: Record<string, { "buckets": unknown[] }> = response.body?.aggregations ?? {};
+		const bucketCount = Object.values(aggregations).reduce((count, { buckets }) => count + buckets.length, 0) || hits.length;
+
+		log.info(`Received ${bucketCount} buckets in ${(response.body["took"] / 1000).toFixed(3)}s.`);
 
 		if (hits.length > 0) {
 			yield hits;
@@ -513,16 +540,18 @@ export async function scrollSearch(client: Client, { index = undefined, range = 
 // spec array as the search helpers (used only to build the filter here). Handy for finding the
 // oldest document, e.g. `fieldBounds(client, { index, field: "@timestamp", range })`.
 export async function fieldBounds(client: Client, { index = undefined, field = "@timestamp", range = undefined, fields = [], ...options } = {}) {
-	let filters;
-
-	({ filters } = transformFields({ filters: undefined, fields }));
+	const { filters } = transformFields({ "filters": undefined, "fields": fields });
 
 	const { body } = await _search(client, {
 		...options,
 		"index": index,
 		"aggs": {
-			"min_value": { "min": { "field": field } },
-			"max_value": { "max": { "field": field } }
+			"min_value": {
+				"min": { "field": field }
+			},
+			"max_value": {
+				"max": { "field": field }
+			}
 		},
 		"filters": filters,
 		"range": range && {
@@ -540,13 +569,16 @@ export async function fieldBounds(client: Client, { index = undefined, field = "
 	};
 }
 
+// eslint-disable-next-line ts/require-await -- It's exported as async, and a caller may await it or call .then on what it returns.
 export async function poll(client: Client, { index = undefined, /* filters = undefined, */ ...options }) {
 	let lastSort;
 
 	async function tick() {
-		const range = lastSort ? undefined : {
-			"@timestamp": { "gte": "now-5m" }
-		};
+		const range = lastSort
+			? undefined
+			: {
+					"@timestamp": { "gte": "now-5m" }
+				};
 
 		const { hits } = await _search(client, {
 			...options,
@@ -572,5 +604,6 @@ export async function poll(client: Client, { index = undefined, /* filters = und
 		setTimeout(tick, 5000);
 	}
 
+	// eslint-disable-next-line ts/no-floating-promises -- poll returns at once, and each tick schedules the next on its own.
 	tick();
 }

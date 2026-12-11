@@ -2,7 +2,7 @@ import type { JSONVisitor } from "jsonc-parser";
 import { getNodeValue, parseTree, visit } from "jsonc-parser";
 
 function escapeString(string: string): string {
-	return string.replace(/[\\"\u0000-\u001F]/g, function(char) {
+	return string.replace(/[\\"\u0000-\u001F]/gu, function(char) {
 		switch (char) {
 			case "\"":
 				return "\\\"";
@@ -26,24 +26,31 @@ function escapeString(string: string): string {
 
 // TODO: Review
 function serialize(
-	value: any,
-	replacer?: ((this: any, key: string, value: any) => any) | (string | number)[] | null,
+	value: unknown,
+	replacer?: ((this: unknown, key: string, value: unknown) => unknown) | (string | number)[] | null,
 	space?: string | number
 ): Uint8Array[] {
 	const encoder = new TextEncoder();
 	const chunks: Uint8Array[] = [];
 
-	const indent = typeof space === "number"
-		? " ".repeat(Math.min(10, space))
-		: typeof space === "string"
-			? space.slice(0, 10)
-			: "";
+	let indent = "";
 
-	const propertyList = Array.isArray(replacer) ? replacer.map(String) : null;
-	const replacerFn = typeof replacer === "function" ? replacer : null;
-	const stack: any[] = [];
+	if (typeof space === "number") {
+		indent = " ".repeat(Math.min(10, space));
+	} else if (typeof space === "string") {
+		indent = space.slice(0, 10);
+	}
 
-	function str(key: string, holder: any, depth: number): boolean {
+	const propertyList = Array.isArray(replacer)
+		? replacer.map(String)
+		: null;
+	const replacerFn = typeof replacer === "function"
+		? replacer
+		: null;
+	const stack: object[] = [];
+
+	// eslint-disable-next-line complexity -- `JSON.stringify`'s steps for one value, in order, read clearest as one function.
+	function str(key: string, holder: object, depth: number): boolean {
 		let value = holder[key];
 
 		if (replacerFn) {
@@ -63,7 +70,9 @@ function serialize(
 		}
 
 		if (typeof value === "number") {
-			chunks.push(encoder.encode(isFinite(value) ? String(value) : "null"));
+			chunks.push(encoder.encode(Number.isFinite(value)
+				? String(value)
+				: "null"));
 
 			return true;
 		}
@@ -84,8 +93,8 @@ function serialize(
 		}
 
 		if (typeof value === "object") {
-			if (typeof value.toJSON === "function") {
-				value = value.toJSON(key);
+			if (typeof value["toJSON"] === "function") {
+				value = value["toJSON"](key);
 
 				return str("", { "": value }, depth);
 			}
@@ -95,50 +104,76 @@ function serialize(
 			}
 
 			stack.push(value);
-			const step = indent ? "\n" + indent.repeat(depth + 1) : "";
-			const stepEnd = indent ? "\n" + indent.repeat(depth) : "";
+			const step = indent
+				? "\n" + indent.repeat(depth + 1)
+				: "";
+			const stepEnd = indent
+				? "\n" + indent.repeat(depth)
+				: "";
 
 			if (Array.isArray(value)) {
 				chunks.push(encoder.encode("["));
 				const len = value.length;
 
-				for (let i = 0; i < len; i++) {
-					if (i > 0) { chunks.push(encoder.encode(",")); }
-					if (indent) { chunks.push(encoder.encode(step)); }
-					const ok = str(String(i), value, depth + 1);
+				for (let index = 0; index < len; index++) {
+					if (index > 0) {
+						chunks.push(encoder.encode(","));
+					}
 
-					if (!ok) { chunks.push(encoder.encode("null")); }
+					if (indent) {
+						chunks.push(encoder.encode(step));
+					}
+
+					const ok = str(String(index), value, depth + 1);
+
+					if (!ok) {
+						chunks.push(encoder.encode("null"));
+					}
 				}
 
-				if (indent && len > 0) { chunks.push(encoder.encode(stepEnd)); }
+				if (indent && len > 0) {
+					chunks.push(encoder.encode(stepEnd));
+				}
+
 				chunks.push(encoder.encode("]"));
 			} else {
 				chunks.push(encoder.encode("{"));
 				const keys = propertyList || Object.keys(value);
 				let first = true;
 
-				for (const k of keys) {
-					let subValue = value[k];
+				for (const property of keys) {
+					let subValue = value[property];
 
-					if (replacerFn) { subValue = replacerFn.call(value, k, subValue); }
-
-					if (subValue === undefined || typeof subValue === "function" || typeof subValue === "symbol") {
-						continue;
+					if (replacerFn) {
+						subValue = replacerFn.call(value, property, subValue);
 					}
 
-					if (!first) { chunks.push(encoder.encode(",")); }
-					if (indent) { chunks.push(encoder.encode(step)); }
-					chunks.push(encoder.encode(`"${escapeString(k)}"`));
-					chunks.push(encoder.encode(indent ? ": " : ":"));
+					if (subValue !== undefined && typeof subValue !== "function" && typeof subValue !== "symbol") {
+						if (!first) {
+							chunks.push(encoder.encode(","));
+						}
 
-					const ok = str(k, value, depth + 1);
+						if (indent) {
+							chunks.push(encoder.encode(step));
+						}
 
-					if (!ok) { chunks.push(encoder.encode("null")); }
+						chunks.push(encoder.encode(`"${escapeString(property)}"`));
+						chunks.push(encoder.encode(indent ? ": " : ":"));
 
-					first = false;
+						const ok = str(property, value, depth + 1);
+
+						if (!ok) {
+							chunks.push(encoder.encode("null"));
+						}
+
+						first = false;
+					}
 				}
 
-				if (indent && !first) { chunks.push(encoder.encode(stepEnd)); }
+				if (indent && !first) {
+					chunks.push(encoder.encode(stepEnd));
+				}
+
 				chunks.push(encoder.encode("}"));
 			}
 
@@ -153,12 +188,15 @@ function serialize(
 	const topLevel = { "": value };
 	const ok = str("", topLevel, 0);
 
-	if (!ok) { throw new TypeError("Value is not JSON serializable"); }
+	if (!ok) {
+		throw new TypeError("Value is not JSON serializable");
+	}
 
 	return chunks;
 }
 
-export function stringify(value: any, replacer?: (this: any, key: string, value: any) => any, space?: string | number): string | Uint8Array | undefined {
+// eslint-disable-next-line ts/no-explicit-any -- `replacer` is `JSON.stringify`'s, typed as it types it.
+export function stringify(value: unknown, replacer?: (this: any, key: string, value: any) => any, space?: string | number): string | Uint8Array | undefined {
 	if (!(value instanceof Uint8Array)) {
 		return JSON.stringify(value, replacer, space);
 	}

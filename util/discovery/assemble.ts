@@ -65,7 +65,9 @@ export function patternToOpenApiPath(pattern: string): { "path": string; "params
 		}
 
 		if (LEGACY_PARAM.test(segment)) {
-			const name = params.length === 0 ? "id" : `id${params.length + 1}`;
+			const name = params.length === 0
+				? "id"
+				: `id${params.length + 1}`;
 
 			params.push(name);
 
@@ -95,13 +97,19 @@ export function operationId(method: string, pattern: string): string {
 			const next = segments[index + 1];
 			const followedByParam = next !== undefined && (NAMED_PARAM.test(next) || LEGACY_PARAM.test(next));
 
-			words.push(followedByParam ? pluralize.singular(segment) : segment);
+			words.push(followedByParam
+				? pluralize.singular(segment)
+				: segment);
 		}
 	}
 
-	const camel = words.map((word, index) => (index === 0 ? word : upperFirst(word))).join("").replace(/[^a-zA-Z0-9]/gu, "");
+	const camel = words.map((word, index) => (index === 0
+		? word
+		: upperFirst(word))).join("").replace(/[^a-zA-Z0-9]/gu, "");
 
-	return method.toLowerCase() + (camel === "" ? "Root" : upperFirst(camel));
+	return method.toLowerCase() + (camel === ""
+		? "Root"
+		: upperFirst(camel));
 }
 
 /** Build an OpenAPI 3.1 document from accumulated endpoints. */
@@ -129,13 +137,25 @@ export function assemble(endpoints: AccumulatedEndpoint[], options: AssembleOpti
 
 		const paramDocs = meta.paramDocs ?? {};
 		const parameters = [
-			...params.map((name) => ({ "name": name, "in": "path", "required": true, ...(paramDocs[name] !== undefined ? { "description": paramDocs[name] } : {}), "schema": { "type": "string" } })),
+			...params.map((name) => ({
+				"name": name,
+				"in": "path",
+				"required": true,
+				...(paramDocs[name] !== undefined
+					? { "description": paramDocs[name] }
+					: {}),
+				"schema": { "type": "string" }
+			})),
 			...Object.entries(endpoint.queryParams ?? {}).map(([name, info]) => ({
 				"name": name,
 				"in": "query",
 				"required": info.required,
-				...(paramDocs[name] !== undefined ? { "description": paramDocs[name] } : {}),
-				"schema": info.examples.length > 0 ? { "type": "string", "examples": info.examples } : { "type": "string" }
+				...(paramDocs[name] !== undefined
+					? { "description": paramDocs[name] }
+					: {}),
+				"schema": info.examples.length > 0
+					? { "type": "string", "examples": info.examples }
+					: { "type": "string" }
 			}))
 		];
 
@@ -154,7 +174,10 @@ export function assemble(endpoints: AccumulatedEndpoint[], options: AssembleOpti
 				json["example"] = endpoint.requestExample;
 			}
 
-			operation["requestBody"] = { "required": true, "content": { "application/json": json } };
+			operation["requestBody"] = {
+				"required": true,
+				"content": { "application/json": json }
+			};
 		}
 
 		const responses: Record<string, unknown> = {};
@@ -162,7 +185,9 @@ export function assemble(endpoints: AccumulatedEndpoint[], options: AssembleOpti
 		for (const [status, schema] of Object.entries(endpoint.responses)) {
 			responses[status] = {
 				"description": STATUS_TEXT[status] ?? "Response",
-				"content": { "application/json": { "schema": schema } }
+				"content": {
+					"application/json": { "schema": schema }
+				}
 			};
 		}
 

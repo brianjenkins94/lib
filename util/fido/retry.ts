@@ -17,7 +17,7 @@ export function backoff(retry) {
 			return undefined;
 		}
 
-		let [header, reset] = [...response.headers].find(([header]) => /Rate-Limit-(After|Reset)/ui.test(header)) ?? [];
+		let [header, reset] = [...response.headers].find(([header]) => /Rate-Limit-(?:After|Reset)/ui.test(header)) ?? [];
 
 		reset *= 1000;
 

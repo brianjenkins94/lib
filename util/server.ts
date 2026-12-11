@@ -28,15 +28,19 @@ export function createServer(router = {}) {
 		let body;
 
 		try {
-			const pathname = request.url.split("?")[0];
+			const [pathname] = request.url.split("?");
 
 			const [pathName] = Object.keys(router).filter(function(route) {
-				return route.startsWith(request.method) && new URLPattern({ "pathname": toPattern(route) }).test({ "pathname": pathname });
+				return route.startsWith(request.method) && new URLPattern({
+					"pathname": toPattern(route)
+				}).test({ "pathname": pathname });
 			});
 
 			if (router[pathName] !== undefined) {
 				request["query"] = Object.fromEntries(new URLSearchParams(request.url.split("?")[1]).entries());
-				request["params"] = new URLPattern({ "pathname": toPattern(pathName) }).exec({ "pathname": pathname })?.["pathname"].groups;
+				request["params"] = new URLPattern({
+					"pathname": toPattern(pathName)
+				}).exec({ "pathname": pathname })?.["pathname"].groups;
 
 				response["json"] = function(body) {
 					return {
@@ -44,7 +48,9 @@ export function createServer(router = {}) {
 						"headers": {
 							"Content-Type": "application/json"
 						},
-						"body": typeof body === "object" ? JSON.stringify(body) : body
+						"body": typeof body === "object"
+							? JSON.stringify(body)
+							: body
 					};
 				};
 

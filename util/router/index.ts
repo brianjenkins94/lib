@@ -18,7 +18,9 @@ function routePath(filePath, directory) {
 	const baseName = path.basename(filePath, path.extname(filePath));
 	const pathName = path.dirname(filePath.substring(directory.length));
 
-	return baseName === "index" ? pathName : path.join(pathName, baseName);
+	return baseName === "index"
+		? pathName
+		: path.join(pathName, baseName);
 }
 
 /* ------------------------------------------------------------------------------------------------ *
@@ -79,7 +81,9 @@ export async function bind(targets, routeMap) {
 						.replace(/(\[\[?)(\.{3})?([^[\]]+)\]\]?/gu, function(_, optional, catchAll, parameter) {
 							deferred = true;
 
-							return (catchAll === "..." ? "*" : ":") + parameter;
+							return (catchAll === "..."
+								? "*"
+								: ":") + parameter;
 						})
 						.replace(/\\/gu, "/");
 
@@ -125,26 +129,28 @@ export async function bind(targets, routeMap) {
 
 	// HTTP: order matters (Express matches in registration order) — static before catch-all, longest first.
 	if (targets.http !== undefined) {
-		httpRoutes.sort(function(a, b) {
-			if (a.deferred !== b.deferred) {
-				return a.deferred ? 1 : -1;
+		httpRoutes.sort(function(left, right) {
+			if (left.deferred !== right.deferred) {
+				return left.deferred
+					? 1
+					: -1;
 			}
 
-			if (a.deferred && b.deferred) {
-				const difference = b.pathName.length - a.pathName.length;
+			if (left.deferred && right.deferred) {
+				const difference = right.pathName.length - left.pathName.length;
 
 				if (difference !== 0) {
 					return difference;
 				}
 			}
 
-			const comparison = a.pathName.localeCompare(b.pathName);
+			const comparison = left.pathName.localeCompare(right.pathName);
 
 			if (comparison !== 0) {
 				return comparison;
 			}
 
-			return a.method.localeCompare(b.method);
+			return left.method.localeCompare(right.method);
 		});
 
 		for (const { method, pathName, middlewares, routeHandler } of httpRoutes) {
@@ -160,7 +166,7 @@ export async function bind(targets, routeMap) {
 	if (targets.mcp !== undefined && mcpTools.length > 0) {
 		const { registerResolvingTool } = await import("@brianjenkins94/util/mcp/tool");
 
-		mcpTools.sort((a, b) => a.name.localeCompare(b.name));
+		mcpTools.sort((left, right) => left.name.localeCompare(right.name));
 
 		for (const { name, config, root, filePath } of mcpTools) {
 			log.info("Binding tool " + name);

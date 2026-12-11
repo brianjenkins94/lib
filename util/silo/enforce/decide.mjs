@@ -16,7 +16,9 @@
 
 // Guarded so module load never throws off-Node (no `process`); an empty env means no BERNARD extras and
 // an unset JUDICIAL, i.e. "ask" — exactly the browser default (fall through to the injected decider).
-const ENV = (typeof process !== "undefined" && process.env) ? process.env : {};
+const ENV = (typeof process !== "undefined" && process.env)
+	? process.env
+	: {};
 
 // SECRETS — redlined on READ as well as write. The old list guarded only `fs:write`, which is backwards:
 // writing to ~/.ssh is vandalism; READING it is theft, and reading is the actual exfiltration vector.
@@ -32,34 +34,50 @@ const SECRET = String.raw`(?:\.(?:ssh|aws|gnupg|kube|docker|netrc|npmrc|git-cred
 	+ String.raw`|[^/]+\.(?:pem|key|p12|pfx|keystore)$)`;
 
 const REDLINE = [
-	new RegExp(String.raw`^fs:(read|write):.*/${SECRET}`),            // credentials & private keys — READ included
-	/^fs:write:.*\/\.git\//,                                          // git internals
-	/^fs:write:\/(etc|bin|sbin|usr|boot|dev|System|Library)\//,       // system dirs
-	/^exec:.*(dd|mkfs|fdisk|shutdown|reboot|halt|sh|bash|zsh|curl|wget|nc|ncat|rm)(\.\w+)?$/, // dangerous bins
-	/^net:\*/,                                                        // indeterminate host
-	/^net\.(ws|webrtc):\*/,                                           // indeterminate WebSocket/WebRTC endpoint
-	/^eval\b/,                                                        // dynamic code
+	new RegExp(String.raw`^fs:(read|write):.*/${SECRET}`, "u"),       // credentials & private keys — READ included
+	/^fs:write:.*\/\.git\//u,                                         // git internals
+	/^fs:write:\/(etc|bin|sbin|usr|boot|dev|System|Library)\//u,      // system dirs
+	/^exec:.*(dd|mkfs|fdisk|shutdown|reboot|halt|sh|bash|zsh|curl|wget|nc|ncat|rm)(\.\w+)?$/u, // dangerous bins
+	/^net:\*/u,                                                       // indeterminate host
+	/^net\.(ws|webrtc):\*/u,                                          // indeterminate WebSocket/WebRTC endpoint
+	/^eval\b/u,                                                       // dynamic code
 	// The deployment's own policy seam — comma-separated regexes, appended to the defaults.
-	...(ENV.BERNARD ?? "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => new RegExp(s))
+	// eslint-disable-next-line require-unicode-regexp -- A deployment's patterns are written without the u flag, which would reject some of them (`\-`, say).
+	...(ENV.BERNARD ?? "").split(",").map((pattern) => pattern.trim()).filter(Boolean).map((pattern) => new RegExp(pattern))
 ];
 
 export const redline = (scope) => REDLINE.some((re) => re.test(scope));
 
 export function judicial(req) {
-	const J = ENV.JUDICIAL;
+	const judge = ENV.JUDICIAL;
 
-	if (!J || J === "ask") { return null; }                              // caller falls back (its own decider / deny)
-	if (J === "allow") { return { "behavior": "allow" }; }
-	if (J === "deny") { return { "behavior": "deny", "message": "JUDICIAL=deny" }; }
+	if (!judge || judge === "ask") {
+		return null; // caller falls back (its own decider / deny)
+	}
+
+	if (judge === "allow") {
+		return { "behavior": "allow" };
+	}
+
+	if (judge === "deny") {
+		return { "behavior": "deny", "message": "JUDICIAL=deny" };
+	}
+
 	try {
 		// getBuiltinModule: sync, Node-only, and bypasses the box's node:child_process rewrite so a judge can't be
 		// gated by the very policy it enforces. Absent (non-Node) → throws → fail closed below.
 		const { spawnSync } = globalThis.process.getBuiltinModule("node:child_process");
-		const r = spawnSync(J, { "input": JSON.stringify(req), "encoding": "utf8", "shell": true });
-		const v = JSON.parse((r.stdout || "").trim().split("\n").pop() || "{}");
+		const result = spawnSync(judge, {
+			"input": JSON.stringify(req),
+			"encoding": "utf8",
+			"shell": true
+		});
+		const verdict = JSON.parse((result.stdout || "").trim().split("\n").pop() || "{}");
 
-		return v.behavior ? v : { "behavior": "deny", "message": "JUDICIAL: no verdict" };
-	} catch (e) {
-		return { "behavior": "deny", "message": "JUDICIAL error (fail closed): " + e.message };
+		return verdict.behavior
+			? verdict
+			: { "behavior": "deny", "message": "JUDICIAL: no verdict" };
+	} catch (error) {
+		return { "behavior": "deny", "message": "JUDICIAL error (fail closed): " + error.message };
 	}
 }

@@ -27,7 +27,7 @@ function looksLikeId(value: unknown): boolean {
 }
 
 /** Stable hash of a schema's internal definition — used to dedupe equivalent schemas inside a merge. */
-function getSchemaHash(schema: any): string {
+function getSchemaHash(schema: z.ZodType): string {
 	try {
 		return createHash("sha256").update(JSON.stringify(schema.def)).digest("hex");
 	} catch {
@@ -76,7 +76,7 @@ function inferObject(value: Record<string, unknown>): z.ZodType {
 	return z.object(shape);
 }
 
-function inferUniqueArray(values: any[], discriminatorKey?: string): Map<string, z.ZodType> {
+function inferUniqueArray(values: unknown[], discriminatorKey?: string): Map<string, z.ZodType> {
 	const uniqueSchemas = new Map<string, z.ZodType>();
 
 	for (const item of values) {
@@ -85,7 +85,7 @@ function inferUniqueArray(values: any[], discriminatorKey?: string): Map<string,
 
 		if (discriminatorKey !== undefined && schema instanceof z.ZodObject) {
 			// Narrow the discriminator property to a literal so discriminatedUnion works.
-			(schema.shape as any)[discriminatorKey] = z.literal(item[discriminatorKey]);
+			(schema.shape as Record<string, z.ZodType>)[discriminatorKey] = z.literal((item as Record<string, z.core.util.Literal>)[discriminatorKey]);
 		}
 
 		if (!uniqueSchemas.has(hash)) {
@@ -96,7 +96,7 @@ function inferUniqueArray(values: any[], discriminatorKey?: string): Map<string,
 	return uniqueSchemas;
 }
 
-function inferArray(value: any[]): z.ZodType {
+function inferArray(value: unknown[]): z.ZodType {
 	if (value.length === 0) {
 		return z.array(z.any());
 	}
@@ -112,38 +112,45 @@ function inferArray(value: any[]): z.ZodType {
 	}
 
 	// Try to find a discriminator key shared (and stable) across every item.
-	const first = value[0];
+	const samples = value as Record<string, z.core.util.Literal>[];
+	const [first] = samples;
 	const discriminatorCandidates = new Set<string>();
 
 	for (const key of Object.keys(first)) {
-		if (value.every((item) => item && typeof item === "object" && key in item && typeof item[key] !== "object" && item[key] !== "" && !looksLikeId(item[key]))) {
+		if (samples.every((item) => item && typeof item === "object" && key in item && typeof item[key] !== "object" && item[key] !== "" && !looksLikeId(item[key]))) {
 			discriminatorCandidates.add(key);
 		}
 	}
 
 	if (discriminatorCandidates.size === 0) {
-		return z.array(mergeSchemas([...uniqueSchemas.values()]));
+		return z.array(mergeSchemas([
+			...uniqueSchemas.values()
+		]));
 	}
 
 	for (const discriminator of discriminatorCandidates) {
-		const grouped = value.reduce<Record<string, any[]>>((acc, item) => {
-			const k = String(item[discriminator]);
+		const grouped = samples.reduce<Record<string, unknown[]>>((acc, item) => {
+			const group = String(item[discriminator]);
 
-			(acc[k] ??= []).push(item);
+			(acc[group] ??= []).push(item);
 
 			return acc;
 		}, {});
 
 		if (Object.keys(grouped).length === uniqueSchemas.size) {
-			const discriminatedSchemas = [...inferUniqueArray(value, discriminator).values()].filter((s) => s instanceof z.ZodObject);
+			const discriminatedSchemas = [
+				...inferUniqueArray(value, discriminator).values()
+			].filter((schema) => schema instanceof z.ZodObject);
 
 			if (discriminatedSchemas.length > 1) {
-				return z.array(z.discriminatedUnion(discriminator, discriminatedSchemas as any));
+				return z.array(z.discriminatedUnion(discriminator, discriminatedSchemas as [z.ZodObject, ...z.ZodObject[]]));
 			}
 		}
 	}
 
-	return z.array(mergeSchemas([...uniqueSchemas.values()]));
+	return z.array(mergeSchemas([
+		...uniqueSchemas.values()
+	]));
 }
 
 /**
@@ -153,7 +160,7 @@ function inferArray(value: any[]): z.ZodType {
  * - non-object schemas fall back to the first (or `z.unknown()` when empty).
  */
 export function mergeSchemas(schemas: z.ZodType[]): z.ZodType {
-	const objectSchemas = schemas.filter((s) => s instanceof z.ZodObject);
+	const objectSchemas = schemas.filter((schema) => schema instanceof z.ZodObject);
 
 	if (objectSchemas.length === 0) {
 		return schemas[0] ?? z.unknown();
@@ -166,11 +173,14 @@ export function mergeSchemas(schemas: z.ZodType[]): z.ZodType {
 	const allProperties = new Map<string, { "schemas": z.ZodType[]; "count": number }>();
 
 	for (const schema of objectSchemas) {
-		for (const [key, value] of Object.entries((schema as any).shape as Record<string, z.ZodType>)) {
+		for (const [key, value] of Object.entries(schema.shape)) {
 			const prop = allProperties.get(key);
 
 			if (prop === undefined) {
-				allProperties.set(key, { "schemas": [value], "count": 1 });
+				allProperties.set(key, {
+					"schemas": [value],
+					"count": 1
+				});
 			} else {
 				prop.schemas.push(value);
 				prop.count += 1;
@@ -182,7 +192,7 @@ export function mergeSchemas(schemas: z.ZodType[]): z.ZodType {
 
 	for (const [key, { "schemas": propSchemas, count }] of allProperties) {
 		let mergedProp: z.ZodType;
-		const areAllObjects = propSchemas.every((s) => s instanceof z.ZodObject);
+		const areAllObjects = propSchemas.every((schema) => schema instanceof z.ZodObject);
 
 		if (areAllObjects && propSchemas.length > 1) {
 			mergedProp = mergeSchemas(propSchemas);
@@ -192,14 +202,16 @@ export function mergeSchemas(schemas: z.ZodType[]): z.ZodType {
 			mergedProp = propSchemas[0]!;
 		} else if (areAllObjects) {
 			mergedProp = mergeSchemas(propSchemas);
-		} else if (propSchemas.every((s) => s instanceof z.ZodArray)) {
-			mergedProp = z.array(mergeSchemas(propSchemas.map((s) => (s as any).element)));
+		} else if (propSchemas.every((schema) => schema instanceof z.ZodArray)) {
+			mergedProp = z.array(mergeSchemas(propSchemas.map((schema) => (schema as z.ZodArray<z.ZodType>).element)));
 		} else {
-			mergedProp = z.union(propSchemas as any);
+			mergedProp = z.union(propSchemas);
 		}
 
 		// Present in every sample → required; otherwise optional.
-		mergedShape[key] = count === objectSchemas.length ? mergedProp : mergedProp.optional();
+		mergedShape[key] = count === objectSchemas.length
+			? mergedProp
+			: mergedProp.optional();
 	}
 
 	return z.object(mergedShape);

@@ -9,10 +9,19 @@ import { serve } from "@brianjenkins94/util/vite/dev";
  */
 export function devPort(argv: readonly string[] = process.argv.slice(2), env: NodeJS.ProcessEnv = process.env): number {
 	const flag = argv.findIndex((argument) => argument === "--port" || argument.startsWith("--port="));
-	const value = flag === -1 ? env["PORT"] : argv[flag]!.includes("=") ? argv[flag]!.slice("--port=".length) : argv[flag + 1];
+	let value = env["PORT"];
+
+	if (flag !== -1) {
+		value = argv[flag].includes("=")
+			? argv[flag].slice("--port=".length)
+			: argv[flag + 1];
+	}
+
 	const port = Number(value);
 
-	return Number.isInteger(port) && port >= 0 && value !== undefined && value !== "" ? port : 5173;
+	return Number.isInteger(port) && port >= 0 && value !== undefined && value !== ""
+		? port
+		: 5173;
 }
 
 if (isEntry(import.meta)) {

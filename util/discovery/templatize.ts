@@ -62,7 +62,9 @@ function toSegments(url: string): string[] {
  * `…/system/state`) and stay few — so the shape of the children, not just the count, is the tell.
  */
 function isParameter(groups: Map<string, Path[]>, depth: number): boolean {
-	const values = [...groups.keys()];
+	const values = [
+		...groups.keys()
+	];
 
 	if (values.length === 1 || values.some((value) => RESERVED.test(value))) {
 		return false;
@@ -163,7 +165,10 @@ function assign(paths: Path[], depth: number, prefix: string[], out: Map<string,
 export function templatize(urls: string[]): Map<string, string> {
 	const out = new Map<string, string>();
 
-	assign(urls.map((url) => ({ "original": url, "segments": toSegments(url) })), 0, [], out);
+	assign(urls.map((url) => ({
+		"original": url,
+		"segments": toSegments(url)
+	})), 0, [], out);
 
 	return out;
 }

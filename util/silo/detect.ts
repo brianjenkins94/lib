@@ -9,37 +9,80 @@
  * resolution, the `.silo/` baseline — lives in `./audit`.
  */
 
-
 /**
  * PURE capability detectors. Regexes over source text (run over un-minified / deobfuscated code):
  * import-based detectors survive minification; call-based ones give fs:read/write granularity.
  */
-const imp = (m: string) => new RegExp(`from\\s*["']node:${m}["']|require\\(\\s*["'](?:node:)?${m}["']\\s*\\)`);
+const imp = (module: string) => new RegExp(`from\\s*["']node:${module}["']|require\\(\\s*["'](?:node:)?${module}["']\\s*\\)`, "u");
 
 /** The call-based names per capability, as DATA — the single source both the regex `DETECTORS` below and the
  *  AST matchers in `./reach` build from (a bare `writeFile(` and an `fs.writeFile(` both count). */
 export const CALL_DETECTORS: Record<string, string[]> = {
-	"exec": ["spawnSync", "spawn", "execFileSync", "execFile", "execSync", "fork"],
-	"fs:write": ["writeFileSync", "writeFile", "createWriteStream", "mkdirSync", "mkdir", "unlinkSync", "unlink", "rmSync", "renameSync", "appendFileSync"],
-	"fs:read": ["readFileSync", "readFile", "createReadStream", "readdirSync", "readdir", "existsSync", "statSync"]
+	"exec": [
+		"spawnSync",
+		"spawn",
+		"execFileSync",
+		"execFile",
+		"execSync",
+		"fork"
+	],
+	"fs:write": [
+		"writeFileSync",
+		"writeFile",
+		"createWriteStream",
+		"mkdirSync",
+		"mkdir",
+		"unlinkSync",
+		"unlink",
+		"rmSync",
+		"renameSync",
+		"appendFileSync"
+	],
+	"fs:read": [
+		"readFileSync",
+		"readFile",
+		"createReadStream",
+		"readdirSync",
+		"readdir",
+		"existsSync",
+		"statSync"
+	]
 };
 
-const callRe = (names: string[]) => new RegExp(`\\b(${names.join("|")})\\s*\\(`);
+const callRe = (names: string[]) => new RegExp(`\\b(${names.join("|")})\\s*\\(`, "u");
 
 export const DETECTORS: [RegExp, string][] = [
-	[imp("child_process"), "exec"],
-	[callRe(CALL_DETECTORS["exec"]), "exec"],   // call-based (deobfuscated/bare)
-	[imp("(net|http|https|tls|dgram|http2)"), "net"],
-	[/\bfetch\s*\(|\bnew WebSocket\b/, "net"],
-	[/\beval\s*\(|new Function\s*\(/, "eval"],
-	[/\bprocess\.env\b/, "env"],
-	[callRe(CALL_DETECTORS["fs:write"]), "fs:write"],
-	[callRe(CALL_DETECTORS["fs:read"]), "fs:read"],
-	[imp("fs"), "fs"]   // coarse — dropped by refine() if read/write seen
+	[
+		imp("child_process"),
+		"exec"
+	],
+	[
+		callRe(CALL_DETECTORS["exec"]),
+		"exec"
+	],   // call-based (deobfuscated/bare)
+	[
+		imp("(net|http|https|tls|dgram|http2)"),
+		"net"
+	],
+	[/\bfetch\s*\(|\bnew WebSocket\b/u, "net"],
+	[/\beval\s*\(|new Function\s*\(/u, "eval"],
+	[/\bprocess\.env\b/u, "env"],
+	[
+		callRe(CALL_DETECTORS["fs:write"]),
+		"fs:write"
+	],
+	[
+		callRe(CALL_DETECTORS["fs:read"]),
+		"fs:read"
+	],
+	[
+		imp("fs"),
+		"fs"
+	]   // coarse — dropped by refine() if read/write seen
 ];
 
 export function detect(code: string): string[] {
-	return refine(DETECTORS.filter(([re]) => re.test(code)).map(([, c]) => c));
+	return refine(DETECTORS.filter(([re]) => re.test(code)).map(([, cap]) => cap));
 }
 
 /** A package's code files: what `detect` reads of it. */
@@ -72,7 +115,10 @@ export function packageCaps(files: Iterable<readonly [string, string]>): string[
 			} catch { /* not JSON: no hooks to read */ }
 
 			for (const hook of INSTALL_HOOKS.filter((each) => typeof scripts[each] === "string")) {
-				for (const cap of ["exec", ...detect(scripts[hook] as string)]) {
+				for (const cap of [
+					"exec",
+					...detect(scripts[hook] as string)
+				]) {
 					caps.add(cap);
 				}
 			}
@@ -84,32 +130,97 @@ export function packageCaps(files: Iterable<readonly [string, string]>): string[
 
 /** Drop the indeterminate marker and the coarse `fs` when a granular fs:read/write is present. */
 export function refine(caps: Iterable<string>): string[] {
-	const s = new Set(caps);
+	const refined = new Set(caps);
 
-	s.delete("?");
-	if (s.has("fs:read") || s.has("fs:write")) { s.delete("fs"); }
+	refined.delete("?");
+	if (refined.has("fs:read") || refined.has("fs:write")) {
+		refined.delete("fs");
+	}
 
-	return [...s].sort();
+	return [...refined].sort();
 }
 
 // Node's public builtin module names, inlined (node:module's `builtinModules` isn't available in the
 // browser). Matched in both bare and `node:`-prefixed forms.
 const BUILTIN_NAMES = [
-	"assert", "assert/strict", "async_hooks", "buffer", "child_process", "cluster", "console", "constants",
-	"crypto", "dgram", "diagnostics_channel", "dns", "dns/promises", "domain", "events", "fs", "fs/promises",
-	"http", "http2", "https", "inspector", "inspector/promises", "module", "net", "os", "path", "path/posix",
-	"path/win32", "perf_hooks", "process", "punycode", "querystring", "readline", "readline/promises", "repl",
-	"stream", "stream/consumers", "stream/promises", "stream/web", "string_decoder", "sys", "timers",
-	"timers/promises", "tls", "trace_events", "tty", "url", "util", "util/types", "v8", "vm", "wasi",
-	"worker_threads", "zlib", "sea", "sqlite", "test", "test/reporters"
+	"assert",
+	"assert/strict",
+	"async_hooks",
+	"buffer",
+	"child_process",
+	"cluster",
+	"console",
+	"constants",
+	"crypto",
+	"dgram",
+	"diagnostics_channel",
+	"dns",
+	"dns/promises",
+	"domain",
+	"events",
+	"fs",
+	"fs/promises",
+	"http",
+	"http2",
+	"https",
+	"inspector",
+	"inspector/promises",
+	"module",
+	"net",
+	"os",
+	"path",
+	"path/posix",
+	"path/win32",
+	"perf_hooks",
+	"process",
+	"punycode",
+	"querystring",
+	"readline",
+	"readline/promises",
+	"repl",
+	"stream",
+	"stream/consumers",
+	"stream/promises",
+	"stream/web",
+	"string_decoder",
+	"sys",
+	"timers",
+	"timers/promises",
+	"tls",
+	"trace_events",
+	"tty",
+	"url",
+	"util",
+	"util/types",
+	"v8",
+	"vm",
+	"wasi",
+	"worker_threads",
+	"zlib",
+	"sea",
+	"sqlite",
+	"test",
+	"test/reporters"
 ];
-const BUILTINS = new Set(BUILTIN_NAMES.flatMap((m) => { const bare = m.replace(/^node:/u, ""); return [bare, "node:" + bare]; }));
+const BUILTINS = new Set(BUILTIN_NAMES.flatMap((name) => {
+	const bare = name.replace(/^node:/u, "");
+
+	return [bare, "node:" + bare];
+}));
 
 /** Kind + package name for a specifier. Version resolution (node_modules) is Node-only — do it separately. */
 export function classifyKind(spec: string): { "kind": "builtin" | "package" | "local"; "pkg"?: string } {
-	if (spec.startsWith("node:") || BUILTINS.has(spec)) { return { "kind": "builtin" }; }
-	if (spec.startsWith(".") || spec.startsWith("/")) { return { "kind": "local" }; }
-	const pkg = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
+	if (spec.startsWith("node:") || BUILTINS.has(spec)) {
+		return { "kind": "builtin" };
+	}
+
+	if (spec.startsWith(".") || spec.startsWith("/")) {
+		return { "kind": "local" };
+	}
+
+	const pkg = spec.startsWith("@")
+		? spec.split("/").slice(0, 2).join("/")
+		: spec.split("/")[0];
 
 	return { "kind": "package", "pkg": pkg };
 }
@@ -118,12 +229,21 @@ export interface Use { "members": Set<string>; "dynamic": boolean }
 export type Surface = Map<string, Use>;   // specifier -> consumed members
 export interface SurfaceEntry { "members": string[]; "dynamic": boolean }
 
-export function add(s: Surface, spec: string, member: string, dynamic = false): void {
-	const u = s.get(spec) ?? { "members": new Set<string>(), "dynamic": false };
+export function add(surface: Surface, spec: string, member: string, dynamic = false): void {
+	const use = surface.get(spec) ?? {
+		"members": new Set<string>(),
+		"dynamic": false
+	};
 
-	if (member) { u.members.add(member); }
-	if (dynamic) { u.dynamic = true; }
-	s.set(spec, u);
+	if (member) {
+		use.members.add(member);
+	}
+
+	if (dynamic) {
+		use.dynamic = true;
+	}
+
+	surface.set(spec, use);
 }
 
 /** One dependency as a workspace's code uses it: what kind of specifier, the version installed, the members its code
@@ -151,9 +271,21 @@ export function consumerOf(surfaces: Record<string, Record<string, SurfaceEntry>
 			const kind = classifyKind(spec);
 
 			if (kind.kind !== "local") {
-				const version = kind.pkg === undefined ? undefined : versionOf(workspace, kind.pkg);
+				const version = kind.pkg === undefined
+					? undefined
+					: versionOf(workspace, kind.pkg);
 
-				current[spec] = { "kind": kind.kind, ...version === undefined ? {} : { "version": version }, "members": use.members, "dynamic": use.dynamic, "caps": kind.kind === "builtin" ? builtinCaps(spec, use.members, use.dynamic) : [] };
+				current[spec] = {
+					"kind": kind.kind,
+					...version === undefined
+						? {}
+						: { "version": version },
+					"members": use.members,
+					"dynamic": use.dynamic,
+					"caps": kind.kind === "builtin"
+						? builtinCaps(spec, use.members, use.dynamic)
+						: []
+				};
 			}
 		}
 	}
@@ -162,7 +294,15 @@ export function consumerOf(surfaces: Record<string, Record<string, SurfaceEntry>
 }
 
 /** A surface as the baseline writes it: members sorted, a Set no longer. */
-export const surfaceEntries = (surface: Surface): Record<string, SurfaceEntry> => Object.fromEntries([...surface].map(([spec, use]) => [spec, { "members": [...use.members].sort(), "dynamic": use.dynamic }]));
+export function surfaceEntries(surface: Surface): Record<string, SurfaceEntry> {
+	return Object.fromEntries([...surface].map(([spec, use]) => [
+		spec,
+		{
+			"members": [...use.members].sort(),
+			"dynamic": use.dynamic
+		}
+	]));
+}
 
 /** Builtins ARE capabilities — map (specifier, members) directly, no bundling. */
 export function builtinCaps(spec: string, members: string[], dynamic = false): string[] {
@@ -170,13 +310,38 @@ export function builtinCaps(spec: string, members: string[], dynamic = false): s
 	const caps = new Set<string>();
 
 	if (base === "fs" || base === "fs/promises") {
-		for (const m of members) {
-			if (/^(read|exists|stat|realpath|access|opendir|watch|lstat)/u.test(m) || m === "createReadStream") { caps.add("fs:read"); } else if (/^(write|append|mkdir|unlink|rm|rename|cp|copy|chmod|chown|truncate|symlink|link|utimes|open|mkdtemp)/u.test(m) || m === "createWriteStream") { caps.add("fs:write"); } else { caps.add("fs"); }
+		for (const member of members) {
+			if (/^(?:read|exists|stat|realpath|access|opendir|watch|lstat)/u.test(member) || member === "createReadStream") {
+				caps.add("fs:read");
+			} else if (/^(?:write|append|mkdir|unlink|rm|rename|cp|copy|chmod|chown|truncate|symlink|link|utimes|open|mkdtemp)/u.test(member) || member === "createWriteStream") {
+				caps.add("fs:write");
+			} else {
+				caps.add("fs");
+			}
 		}
 
-		if (dynamic || !members.length) { caps.add("fs"); }
-		if (caps.has("fs:read") || caps.has("fs:write")) { caps.delete("fs"); }
-	} else if (base === "child_process") { caps.add("exec"); } else if (["net", "http", "https", "http2", "tls", "dgram", "dns"].includes(base)) { caps.add("net"); } else if (base === "vm") { caps.add("eval"); }
+		if (dynamic || !members.length) {
+			caps.add("fs");
+		}
+
+		if (caps.has("fs:read") || caps.has("fs:write")) {
+			caps.delete("fs");
+		}
+	} else if (base === "child_process") {
+		caps.add("exec");
+	} else if ([
+		"net",
+		"http",
+		"https",
+		"http2",
+		"tls",
+		"dgram",
+		"dns"
+	].includes(base)) {
+		caps.add("net");
+	} else if (base === "vm") {
+		caps.add("eval");
+	}
 
 	return [...caps].sort();
 }

@@ -32,18 +32,18 @@ function shim(builtin: "fs" | "child_process"): string {
 		+ `import { brokerStore } from "@brianjenkins94/util/mcp/broker";\n`;
 
 	if (builtin === "fs") {
-		const g = `const __g = (op, p) => { if (typeof p === "string") { brokerStore.getStore()?.gateFs?.(op, p); } };\n`;
-		const w = (name: string, op: "read" | "write") => `export const ${name} = (p, ...a) => { __g("${op}", p); return __real.${name}(p, ...a); };\n`;
+		const gate = `const __g = (op, p) => { if (typeof p === "string") { brokerStore.getStore()?.gateFs?.(op, p); } };\n`;
+		const wrap = (name: string, op: "read" | "write") => `export const ${name} = (p, ...a) => { __g("${op}", p); return __real.${name}(p, ...a); };\n`;
 
-		return head + g
-			+ w("readFile", "read") + w("readFileSync", "read") + w("createReadStream", "read")
-			+ w("writeFile", "write") + w("writeFileSync", "write") + w("appendFile", "write") + w("createWriteStream", "write");
+		return head + gate
+			+ wrap("readFile", "read") + wrap("readFileSync", "read") + wrap("createReadStream", "read")
+			+ wrap("writeFile", "write") + wrap("writeFileSync", "write") + wrap("appendFile", "write") + wrap("createWriteStream", "write");
 	}
 
-	const g = `const __g = (cmd) => { if (typeof cmd === "string") { brokerStore.getStore()?.gateExec?.(cmd); } };\n`;
-	const w = (name: string) => `export const ${name} = (cmd, ...a) => { __g(cmd); return __real.${name}(cmd, ...a); };\n`;
+	const gate = `const __g = (cmd) => { if (typeof cmd === "string") { brokerStore.getStore()?.gateExec?.(cmd); } };\n`;
+	const wrap = (name: string) => `export const ${name} = (cmd, ...a) => { __g(cmd); return __real.${name}(cmd, ...a); };\n`;
 
-	return head + g + w("spawn") + w("spawnSync") + w("exec") + w("execSync") + w("execFile") + w("execFileSync") + w("fork");
+	return head + gate + wrap("spawn") + wrap("spawnSync") + wrap("exec") + wrap("execSync") + wrap("execFile") + wrap("execFileSync") + wrap("fork");
 }
 
 export interface GateBuiltinsOptions {
@@ -57,16 +57,25 @@ export function gateBuiltins(options: GateBuiltinsOptions = {}): Plugin {
 	return {
 		"name": "gate-builtins",
 		"enforce": "pre",
-		transform(code: string, id: string) {
-			if (!shouldGate(id) || !(code.includes("node:fs") || code.includes("node:child_process"))) { return null; }
+		"transform": function(code: string, id: string) {
+			if (!shouldGate(id) || !(code.includes("node:fs") || code.includes("node:child_process"))) {
+				return null;
+			}
 
-			return { "code": code.replace(SPECIFIER, (_m, quote, builtin) => `${quote}${VIRTUAL}${builtin}${quote}`), "map": null };
+			return {
+				"code": code.replace(SPECIFIER, (_m, quote, builtin) => `${quote}${VIRTUAL}${builtin}${quote}`),
+				"map": null
+			};
 		},
-		resolveId(source: string) {
-			return source.startsWith(VIRTUAL) ? RESOLVED + source.slice(VIRTUAL.length) : null;
+		"resolveId": function(source: string) {
+			return source.startsWith(VIRTUAL)
+				? RESOLVED + source.slice(VIRTUAL.length)
+				: null;
 		},
-		load(id: string) {
-			return id.startsWith(RESOLVED) ? shim(id.slice(RESOLVED.length) as "fs" | "child_process") : null;
+		"load": function(id: string) {
+			return id.startsWith(RESOLVED)
+				? shim(id.slice(RESOLVED.length) as "fs" | "child_process")
+				: null;
 		}
 	};
 }

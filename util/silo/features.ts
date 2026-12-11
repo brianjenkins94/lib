@@ -64,7 +64,7 @@ export interface Feature {
 /** Internal ways in: how a program's parts reach each other, not what a person or an agent reaches. */
 export const INTERNAL_FACETS = new Set(["hub request", "hub subscription", "worker"]);
 
-export const isManifest = (file: string): boolean => /(^|\/)package\.json$/u.test(file);
+export const isManifest = (file: string): boolean => /(?:^|\/)package\.json$/u.test(file);
 export const isSource = (file: string): boolean => /\.[cm]?[jt]sx?$/u.test(file) && !/\.d\.[cm]?ts$/u.test(file);
 
 // What the recognizers look for — shared with TypeScript's (`./ts-analysis`), so both name a way in the same.
@@ -75,7 +75,14 @@ export const CREATE = /^(?:createTreeView|createWebviewPanel|createStatusBarItem
 /** The receivers a `create…` call has to be on. */
 export const CREATE_RECEIVER = /window|languages|scm|tests|comments|vscode|api/u;
 /** The keys that make an object with a `name` and a `description` an agent tool. */
-export const TOOL_KEYS = ["handler", "inputSchema", "input", "run", "call", "schema"];
+export const TOOL_KEYS = [
+	"handler",
+	"inputSchema",
+	"input",
+	"run",
+	"call",
+	"schema"
+];
 /** An agent tool's name. */
 export const TOOL_NAME = /^[a-z][a-z0-9_.]*$/u;
 /** A CLI command's name. */
@@ -118,7 +125,9 @@ export interface ObjectReader<N> {
 
 /** A description's text, enough for its label: a string, or the one a concatenation (`"Run it" + more`) starts with. */
 function textOf<N>(node: N | undefined, read: ObjectReader<N>): string | undefined {
-	return read.literal(node) ?? (read.left(node) === undefined ? undefined : textOf(read.left(node), read));
+	return read.literal(node) ?? (read.left(node) === undefined
+		? undefined
+		: textOf(read.left(node), read));
 }
 
 /**
@@ -129,14 +138,20 @@ function textOf<N>(node: N | undefined, read: ObjectReader<N>): string | undefin
 export function agentTool<N>(object: N, read: ObjectReader<N>): WayIn | undefined {
 	const name = read.literal(read.property(object, "name"));
 	const config = read.property(object, "config");
-	const sides = read.isObject(config) ? [object, config] : [object];
+	const sides = read.isObject(config)
+		? [object, config]
+		: [object];
 	const description = sides.map((side) => textOf(read.property(side, "description"), read)).find((each) => each !== undefined);
 
 	if (name === undefined || description === undefined || !TOOL_NAME.test(name) || !TOOL_KEYS.some((key) => sides.some((side) => read.property(side, key) !== undefined))) {
 		return undefined;
 	}
 
-	return { "facet": "agent tool", "id": name, "label": firstSentence(description) };
+	return {
+		"facet": "agent tool",
+		"id": name,
+		"label": firstSentence(description)
+	};
 }
 
 /** `command({ name, description, … })`'s object: a CLI command — shaped like an agent tool, but a person's way in. */
@@ -147,17 +162,33 @@ export function cliCommand<N>(object: N, read: ObjectReader<N>): WayIn | undefin
 		return undefined;
 	}
 
-	return { "facet": "cli command", "id": name, "label": firstSentence(textOf(read.property(object, "description"), read) ?? "") };
+	return {
+		"facet": "cli command",
+		"id": name,
+		"label": firstSentence(textOf(read.property(object, "description"), read) ?? "")
+	};
 }
 
 // ── ways in ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+interface Configuration { "properties"?: Record<string, { "markdownDescription"?: string; "description"?: string }> }
+
+interface Contributes {
+	"commands"?: { "command": string; "title": string; "category"?: string }[];
+	"views"?: Record<string, { "id": string; "name"?: string }[]>;
+	"configuration"?: Configuration | Configuration[];
+	"debuggers"?: { "type": string; "label"?: string }[];
+	"keybindings"?: { "command": string }[];
+	"menus"?: Record<string, { "command"?: string }[]>;
+}
+
 /** The ways in a VS Code extension manifest (`package.json` `contributes`) declares. */
+// eslint-disable-next-line complexity -- Its branches are one loop per contribution point, which read best side by side.
 export function waysInManifest(text: string): WayIn[] {
-	let contributes: Record<string, any> | undefined;
+	let contributes: Contributes | undefined;
 
 	try {
-		contributes = JSON.parse(text)["contributes"];
+		({ contributes } = JSON.parse(text) as { "contributes"?: Contributes });
 	} catch {
 		return [];
 	}
@@ -169,33 +200,65 @@ export function waysInManifest(text: string): WayIn[] {
 	const ways: WayIn[] = [];
 
 	for (const command of contributes["commands"] ?? []) {
-		ways.push({ "facet": "command", "side": "declared", "id": command.command, "label": (command.category ? command.category + ": " : "") + command.title });
+		ways.push({
+			"facet": "command",
+			"side": "declared",
+			"id": command.command,
+			"label": (command.category
+				? command.category + ": "
+				: "") + command.title
+		});
 	}
 
-	for (const views of Object.values<any[]>(contributes["views"] ?? {})) {
+	for (const views of Object.values(contributes["views"] ?? {})) {
 		for (const view of views) {
-			ways.push({ "facet": "view", "side": "declared", "id": view.id, "label": view.name ?? "" });
+			ways.push({
+				"facet": "view",
+				"side": "declared",
+				"id": view.id,
+				"label": view.name ?? ""
+			});
 		}
 	}
 
 	for (const configuration of [contributes["configuration"] ?? []].flat()) {
-		for (const [key, setting] of Object.entries<any>(configuration.properties ?? {})) {
-			ways.push({ "facet": "setting", "id": key, "label": firstSentence(String(setting.markdownDescription ?? setting.description ?? "")) });
+		for (const [key, setting] of Object.entries(configuration.properties ?? {})) {
+			ways.push({
+				"facet": "setting",
+				"id": key,
+				// eslint-disable-next-line ts/no-unnecessary-type-conversion -- Nothing checks a manifest's shape, so a description that isn't a string is made one rather than thrown on.
+				"label": firstSentence(String(setting.markdownDescription ?? setting.description ?? ""))
+			});
 		}
 	}
 
 	for (const debuggerContribution of contributes["debuggers"] ?? []) {
-		ways.push({ "facet": "debugger", "side": "declared", "id": debuggerContribution.type, "label": debuggerContribution.label ?? "" });
+		ways.push({
+			"facet": "debugger",
+			"side": "declared",
+			"id": debuggerContribution.type,
+			"label": debuggerContribution.label ?? ""
+		});
 	}
 
 	for (const keybinding of contributes["keybindings"] ?? []) {
-		ways.push({ "facet": "command", "side": "keybinding", "id": keybinding.command, "label": "" });
+		ways.push({
+			"facet": "command",
+			"side": "keybinding",
+			"id": keybinding.command,
+			"label": ""
+		});
 	}
 
-	for (const [where, items] of Object.entries<any[]>(contributes["menus"] ?? {})) {
+	for (const [where, items] of Object.entries(contributes["menus"] ?? {})) {
 		for (const item of items) {
 			if (item.command !== undefined) {
-				ways.push({ "facet": "command", "side": "menu:" + where, "id": item.command, "label": "" });
+				ways.push({
+					"facet": "command",
+					"side": "menu:" + where,
+					"id": item.command,
+					"label": ""
+				});
 			}
 		}
 	}
@@ -206,8 +269,9 @@ export function waysInManifest(text: string): WayIn[] {
 /** `text` (a manifest) without what declares the way in `facet` `id` — a command with its menus and keybindings, a
  *  view, a setting, a debugger — indented as it was; undefined when it declares none of it (or isn't JSON). What
  *  removal (`removalOf`) takes out of a manifest. */
+// eslint-disable-next-line complexity -- Its branches are one per facet, which read best side by side.
 export function withoutWayIn(text: string, facet: string, id: string): string | undefined {
-	let manifest: Record<string, any>;
+	let manifest: { "contributes"?: Contributes };
 
 	try {
 		manifest = JSON.parse(text);
@@ -215,14 +279,14 @@ export function withoutWayIn(text: string, facet: string, id: string): string | 
 		return undefined;
 	}
 
-	const contributes = manifest["contributes"];
+	const { contributes } = manifest;
 
 	if (contributes === undefined || contributes === null) {
 		return undefined;
 	}
 
 	const before = JSON.stringify(contributes);
-	const keep = (items: any[] | undefined, drop: (item: any) => boolean): any[] | undefined => items?.filter((item) => !drop(item));
+	const keep = <Item>(items: Item[] | undefined, drop: (item: Item) => boolean): Item[] | undefined => items?.filter((item) => !drop(item));
 
 	if (facet === "command") {
 		contributes["commands"] = keep(contributes["commands"], (command) => command.command === id);
@@ -249,9 +313,13 @@ export function withoutWayIn(text: string, facet: string, id: string): string | 
 		return undefined;
 	}
 
-	const indent = /\n\t/u.test(text) ? "\t" : /\n( +)/u.exec(text)?.[1] ?? "\t";
+	const indent = text.includes("\n\t")
+		? "\t"
+		: /\n( +)/u.exec(text)?.[1] ?? "\t";
 
-	return JSON.stringify(manifest, undefined, indent) + (text.endsWith("\n") ? "\n" : "");
+	return JSON.stringify(manifest, undefined, indent) + (text.endsWith("\n")
+		? "\n"
+		: "");
 }
 
 /** A way in's key: what it is, never where it lives — but a way in with no name is keyed by its file: its folder and its
@@ -260,7 +328,9 @@ export function withoutWayIn(text: string, facet: string, id: string): string | 
 export function keyOf(way: WayIn, file: string): string {
 	const weak = way.weak === true || way.id === "" || way.id === "*";
 
-	return way.facet + "|" + way.id + (weak ? "|" + file.split("/").slice(-2).join("/") : "");
+	return way.facet + "|" + way.id + (weak
+		? "|" + file.split("/").slice(-2).join("/")
+		: "");
 }
 
 /** Every file's ways in, merged into features. */
@@ -273,7 +343,17 @@ export function featuresOf(files: Iterable<{ "file": string; "ways": WayIn[] }>)
 			let feature = features.get(key);
 
 			if (feature === undefined) {
-				feature = { "key": key, "facet": way.facet, "id": way.id, "label": "", "files": [], "sides": [], "code": [], "roots": [], "ranges": [] };
+				feature = {
+					"key": key,
+					"facet": way.facet,
+					"id": way.id,
+					"label": "",
+					"files": [],
+					"sides": [],
+					"code": [],
+					"roots": [],
+					"ranges": []
+				};
 				features.set(key, feature);
 			}
 
@@ -304,7 +384,12 @@ export function featuresOf(files: Iterable<{ "file": string; "ways": WayIn[] }>)
 			const implementing = !isManifest(file) || way.side === undefined;
 
 			if (!feature.files.includes(file) && (implementing || feature.files.length === 0)) {
-				feature.files = implementing ? [...feature.files.filter((each) => !isManifest(each)), file] : [file];
+				feature.files = implementing
+					? [
+							...feature.files.filter((each) => !isManifest(each)),
+							file
+						]
+					: [file];
 			}
 		}
 	}
@@ -319,6 +404,7 @@ export function featuresOf(files: Iterable<{ "file": string; "ways": WayIn[] }>)
 }
 
 if (isEntry(import.meta)) {
+	// eslint-disable-next-line no-void -- The test imports ./ts-analysis, which imports this module, so a top-level await here would wait on itself.
 	void (async function() {
 		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 		// TypeScript's reading. (Specifiers made at run time, so a bundler of this module doesn't follow them: the tests only
@@ -329,7 +415,9 @@ if (isEntry(import.meta)) {
 
 		/** What a file states: `facet id · label`. */
 		function stated(file: string, text: string): string[] {
-			return tsWaysIn(file, text).map((way) => way.facet + " " + way.id + (way.label === "" ? "" : " · " + way.label)).sort();
+			return tsWaysIn(file, text).map((way) => way.facet + " " + way.id + (way.label === ""
+				? ""
+				: " · " + way.label)).sort();
 		}
 
 		// An agent tool: its description and schema beside its name, or in util/mcp's `defineTool` `config`.
@@ -342,14 +430,47 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(stated("cli.ts", `run(command({ "name": "history", "description": "What changed. Told from the code.", "config": juvy({}), "handler": (config) => 0 }));\nconst build = command({ name: "build-all", args: {}, handler: () => 0 });\n`), ["cli command build-all", "cli command history · What changed"]);
 
 		// A tool moved to another file and into `defineTool`'s shape is the same feature, not one removed and one added.
-		const before = { "file": "tools/files.ts", "ways": tsWaysIn("tools/files.ts", `export const read = { "name": "files_read", "description": "Read a file.", "handler": read };\n`) };
-		const after = { "file": "tools/files/tools.ts", "ways": tsWaysIn("tools/files/tools.ts", `export default [defineTool({ "name": "files_read", "config": { "description": "Read a file.", "inputSchema": {} }, "handler": read })];\n`) };
+		const before = {
+			"file": "tools/files.ts",
+			"ways": tsWaysIn("tools/files.ts", `export const read = { "name": "files_read", "description": "Read a file.", "handler": read };\n`)
+		};
+		const after = {
+			"file": "tools/files/tools.ts",
+			"ways": tsWaysIn("tools/files/tools.ts", `export default [defineTool({ "name": "files_read", "config": { "description": "Read a file.", "inputSchema": {} }, "handler": read })];\n`)
+		};
 
-		assert.deepEqual([...featuresOf([before]).keys()], [...featuresOf([after]).keys()]);
-		assert.deepEqual([...featuresOf([after]).keys()], ["agent tool|files_read"]);
+		assert.deepEqual([
+			...featuresOf([before]).keys()
+		], [
+			...featuresOf([after]).keys()
+		]);
+		assert.deepEqual([
+			...featuresOf([after]).keys()
+		], ["agent tool|files_read"]);
 
 		// A way in taken out of a manifest: the command, its menu item and keybinding; a setting; nothing else.
-		const declared = JSON.stringify({ "name": "notes", "contributes": { "commands": [{ "command": "notes.add", "title": "Add" }, { "command": "notes.export", "title": "Export" }], "menus": { "commandPalette": [{ "command": "notes.export" }] }, "keybindings": [{ "command": "notes.export", "key": "ctrl+e" }], "configuration": { "properties": { "notes.size": { "type": "number" } } } } }, undefined, "\t") + "\n";
+		const declared = JSON.stringify({
+			"name": "notes",
+			"contributes": {
+				"commands": [
+					{ "command": "notes.add", "title": "Add" },
+					{ "command": "notes.export", "title": "Export" }
+				],
+				"menus": {
+					"commandPalette": [
+						{ "command": "notes.export" }
+					]
+				},
+				"keybindings": [
+					{ "command": "notes.export", "key": "ctrl+e" }
+				],
+				"configuration": {
+					"properties": {
+						"notes.size": { "type": "number" }
+					}
+				}
+			}
+		}, undefined, "\t") + "\n";
 		const without = withoutWayIn(declared, "command", "notes.export");
 
 		assert.deepEqual(waysInManifest(without ?? "").map((way) => way.facet + " " + way.id + " " + (way.side ?? "")), ["command notes.add declared", "setting notes.size "]);

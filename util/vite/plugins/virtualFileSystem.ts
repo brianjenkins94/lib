@@ -21,9 +21,11 @@ export function virtualFileSystem(files = {}) {
 				return files;
 			}, {});
 
+			// eslint-disable-next-line ts/no-deprecated -- Its callers, like render.ts, still set the input and externals under `rollupOptions`.
 			input = files[path.join(root, config.build.rollupOptions.input)];
 
 			// TODO: Improve
+			// eslint-disable-next-line ts/no-deprecated -- Its callers, like render.ts, still set the input and externals under `rollupOptions`.
 			external = config.build.rollupOptions.external ?? Object.keys(JSON.parse(await fs.readFile(fs.closest(root, "package.json")))["devDependencies"]);
 		},
 		"resolveId": async function(id, importer, { isEntry }) {
@@ -37,8 +39,12 @@ export function virtualFileSystem(files = {}) {
 
 			if (typeof external === "function") {
 				return {
-					"id": id.startsWith(".") ? (await this.resolve(id, importer, { "skipSelf": true }))["id"] : id,
-					"external": id.startsWith(".") ? false : external(id),
+					"id": id.startsWith(".")
+						? (await this.resolve(id, importer, { "skipSelf": true }))["id"]
+						: id,
+					"external": id.startsWith(".")
+						? false
+						: external(id),
 					"moduleSideEffects": false
 				};
 			} else if (Array.isArray(external)) {
@@ -47,17 +53,21 @@ export function virtualFileSystem(files = {}) {
 						return true;
 					}
 
-					return external.length > 0 ? new RegExp(`^(${external.join("|")})(/.*)?$`).test(id) : true;
+					return external.length > 0
+						? new RegExp(`^(${external.join("|")})(/.*)?$`, "u").test(id)
+						: true;
 				}
 
 				return {
-					"id": id.startsWith(".") || !shouldBeExternal() ? (await this.resolve(id, importer, { "skipSelf": true }))["id"] : id,
+					"id": id.startsWith(".") || !shouldBeExternal()
+						? (await this.resolve(id, importer, { "skipSelf": true }))["id"]
+						: id,
 					"external": shouldBeExternal(),
 					"moduleSideEffects": false
 				};
 			}
 		},
-		"load": async function(id) {
+		"load": function(id) {
 			if (id.includes("?")) {
 				return;
 			}
@@ -67,7 +77,9 @@ export function virtualFileSystem(files = {}) {
 
 				if (!path.extname(id).endsWith(".html") && Array.isArray(external)) {
 					result = result.replace(new RegExp(`(?!['"])(?!['"]$).*?(?<!\\/\\* @__PURE__ \\*\\/ )\\b(${external.join("|")})\\b(?!['"])`, "gu"), function(line, match) {
-						return line.startsWith("import") ? line : line.replace(match, "/* @__PURE__ */ " + match);
+						return line.startsWith("import")
+							? line
+							: line.replace(match, "/* @__PURE__ */ " + match);
 					});
 				}
 

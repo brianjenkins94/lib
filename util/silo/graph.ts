@@ -28,11 +28,11 @@ export const TOP = "(top)";
 /** A string's digest, 64-bit FNV-1a as hex: a key, not a secret's — what a vouch keeps of a fingerprint (./select), and
  *  what makes a run the same run as another (./traces). */
 export function digest(text: string): string {
-	let value = 0xcbf29ce484222325n;
+	let value = 0xCBF29CE484222325n;
 
 	for (let index = 0; index < text.length; index += 1) {
 		value ^= BigInt(text.charCodeAt(index));
-		value = (value * 0x100000001b3n) & 0xffffffffffffffffn;
+		value = (value * 0x100000001B3n) & 0xFFFFFFFFFFFFFFFFn;
 	}
 
 	return value.toString(16).padStart(16, "0");
@@ -50,7 +50,7 @@ export interface Package {
 
 /** A package.json's package — if it names one with an entry point — for `./graph`'s resolution of imports by name. */
 export function packageOf(manifest: string, text: string): Package | undefined {
-	let json: Record<string, any>;
+	let json: Record<string, unknown>;
 
 	try {
 		json = JSON.parse(text);
@@ -63,7 +63,18 @@ export function packageOf(manifest: string, text: string): Package | undefined {
 	}
 
 	// An export's file: a path, or the condition a bundler takes (`import`, else `default`, else the first path).
-	const pick = (value: unknown): string | undefined => typeof value === "string" ? value : typeof value === "object" && value !== null ? pick((value as Record<string, unknown>)["import"] ?? (value as Record<string, unknown>)["default"] ?? Object.values(value).find((each) => typeof each === "string")) : undefined;
+	function pick(value: unknown): string | undefined {
+		if (typeof value === "string") {
+			return value;
+		}
+
+		if (typeof value !== "object" || value === null) {
+			return undefined;
+		}
+
+		return pick((value as Record<string, unknown>)["import"] ?? (value as Record<string, unknown>)["default"] ?? Object.values(value).find((each) => typeof each === "string"));
+	}
+
 	const raw = json["exports"] ?? json["main"];
 	const exports: Record<string, string> = {};
 
@@ -83,7 +94,13 @@ export function packageOf(manifest: string, text: string): Package | undefined {
 		}
 	}
 
-	return Object.keys(exports).length === 0 ? undefined : { "name": json["name"], "dir": manifest.slice(0, Math.max(0, manifest.lastIndexOf("/"))), "exports": exports };
+	return Object.keys(exports).length === 0
+		? undefined
+		: {
+				"name": json["name"],
+				"dir": manifest.slice(0, Math.max(0, manifest.lastIndexOf("/"))),
+				"exports": exports
+			};
 }
 
 /** The node id of `name` in `file`. */
@@ -109,7 +126,18 @@ export function candidates(from: string, specifier: string): string[] {
 	// TypeScript's own spelling: `./x.js` names `./x.ts`.
 	const stem = base.replace(/\.[cm]?js$/u, "");
 
-	return [base, ...[".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx"].map((extension) => stem + extension), ...["/index.ts", "/index.tsx", "/index.js"].map((index) => base + index)];
+	return [
+		base,
+		...[
+			".ts",
+			".tsx",
+			".mts",
+			".js",
+			".mjs",
+			".jsx"
+		].map((extension) => stem + extension),
+		...["/index.ts", "/index.tsx", "/index.js"].map((index) => base + index)
+	];
 }
 
 // ── the seam ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -123,11 +151,11 @@ export interface DeclarationGraph {
 	/** Each declaration's fingerprint, by node id. */
 	readonly "fingerprints": ReadonlyMap<string, string>;
 	/** Every node with edges: the declarations and the imports. */
-	nodes(): Iterable<string>;
+	"nodes": () => Iterable<string>;
 	/** Where a node leads: the declarations (or imports) its code uses, or what an import resolves to. */
-	edges(id: string): string[];
+	"edges": (id: string) => string[];
 	/** Where a declaration is in its file, when the analyzer kept it (for joining with what ran there). */
-	range?(id: string): { "file": string; "start": number; "end": number } | undefined;
+	"range"?: (id: string) => { "file": string; "start": number; "end": number } | undefined;
 }
 
 /** What an analyzer makes of a snapshot: its declaration graph, and each file's ways in (`./features`). */
@@ -144,9 +172,9 @@ export interface Analysis {
  * silo's), and a TypeScript server's (the editor's history plugin).
  */
 export interface Analyzer {
-	analyze(files: ReadonlyMap<string, string>, read: (oid: string) => Promise<string>): Promise<Analysis>;
+	"analyze": (files: ReadonlyMap<string, string>, read: (oid: string) => Promise<string>) => Promise<Analysis>;
 	/** Let go of what it holds (a compiler process). */
-	close?(): void;
+	"close"?: () => void;
 }
 
 /** Every declaration reachable from `roots` (node ids: declarations or imports), the roots' own included. */
@@ -155,14 +183,12 @@ export function reach(graph: DeclarationGraph, roots: Iterable<string>): Set<str
 	const queue = [...roots];
 
 	while (queue.length > 0) {
-		const id = queue.pop()!;
+		const id = queue.pop();
 
-		if (seen.has(id)) {
-			continue;
+		if (!seen.has(id)) {
+			seen.add(id);
+			queue.push(...graph.edges(id));
 		}
-
-		seen.add(id);
-		queue.push(...graph.edges(id));
 	}
 
 	return new Set([...seen].filter((id) => graph.fingerprints.has(id)));
@@ -182,7 +208,10 @@ export function reachers(graph: DeclarationGraph, targets: Iterable<string>): Ma
 
 		for (const from of graph.nodes()) {
 			for (const to of graph.edges(from)) {
-				built.set(to, [...built.get(to) ?? [], from]);
+				built.set(to, [
+					...built.get(to) ?? [],
+					from
+				]);
 			}
 		}
 
@@ -202,7 +231,7 @@ export function reachers(graph: DeclarationGraph, targets: Iterable<string>): Ma
 	for (const id of queue) {
 		for (const from of reverse.get(id) ?? []) {
 			if (!origin.has(from)) {
-				origin.set(from, origin.get(id)!);
+				origin.set(from, origin.get(id));
 				queue.push(from);
 			}
 		}

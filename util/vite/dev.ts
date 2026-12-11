@@ -7,12 +7,15 @@
 import type { Plugin, ViteDevServer } from "vite";
 import http from "node:http";
 import * as net from "node:net";
-import { log } from "@brianjenkins94/util/logger";
 import * as path from "node:path";
 import * as url from "node:url";
 import * as fs from "@brianjenkins94/util/fs";
-import { createServer as createViteServer, mergeConfig, version as viteVersion } from "vite";
+import { log } from "@brianjenkins94/util/logger";
 import { jsxToString } from "jsx-async-runtime";
+import { createServer as createViteServer, mergeConfig, version as viteVersion } from "vite";
+
+import { defaults } from "./defaults";
+import { polyfillNodeEsbuild, polyfillNodeRolldown } from "./plugins/polyfillNode";
 
 /**
  * Serialize a jsx-async-runtime node to HTML WITHOUT entity-escaping the content of `<style>`/`<script>` —
@@ -23,11 +26,10 @@ import { jsxToString } from "jsx-async-runtime";
 export async function jsxToHtml(node) {
 	const isRawText = node !== null && typeof node === "object" && !("html" in node) && (node.tag === "style" || node.tag === "script");
 
-	return jsxToString.call(isRawText ? { "jsxEscapeHTML": false } : { "jsxToString": jsxToHtml }, node);
+	return jsxToString.call(isRawText
+		? { "jsxEscapeHTML": false }
+		: { "jsxToString": jsxToHtml }, node);
 }
-
-import { defaults } from "./defaults";
-import { polyfillNodeEsbuild, polyfillNodeRolldown } from "./plugins/polyfillNode";
 
 /** Close tags jsx-async-runtime emits for HTML void elements — invalid HTML5, so strip them. */
 const VOID_CLOSE_TAGS = /<\/(?:meta|link|br|hr|img|input|area|base|col|embed|source|track|wbr)>/gu;
@@ -61,12 +63,18 @@ async function firstFreePort(start: number): Promise<number> {
 		const free = await new Promise<boolean>(function(resolve) {
 			const probe = net.createServer();
 
-			probe.once("error", () => resolve(false));
-			probe.once("listening", () => probe.close(() => resolve(true)));
+			probe.once("error", () => {
+				resolve(false);
+			});
+			probe.once("listening", () => probe.close(() => {
+				resolve(true);
+			}));
 			probe.listen(port, "127.0.0.1");
 		});
 
-		if (free) { return port; }
+		if (free) {
+			return port;
+		}
 	}
 
 	return start;
@@ -90,13 +98,29 @@ export function getViteDevServer(root: string, plugins: Plugin[] = []): Promise<
 			// 403 those requests. It's a dev-only server, so trust any host.
 			// hmr: middleware mode runs HMR on its own WS server; pin it to a free port (clientPort so the
 			// browser connects there) so a stale holder of 24678 can't silently break hot reload.
-			"server": { "middlewareMode": true, "allowedHosts": true, "hmr": { "port": hmrPort, "clientPort": hmrPort } },
+			"server": {
+				"middlewareMode": true,
+				"allowedHosts": true,
+				"hmr": { "port": hmrPort, "clientPort": hmrPort }
+			},
 			"esbuild": { "jsx": "automatic", "jsxImportSource": "jsx-async-runtime" },
 			// Vite 8 pre-bundles deps with Rolldown (it stubs esbuild plugins → "Not implemented"); earlier
 			// Vite uses esbuild. Wire the polyfill to whichever optimizer this Vite runs.
 			"optimizeDeps": Number(viteVersion.split(".")[0]) >= 8
-				? { "rolldownOptions": { "plugins": [polyfillNodeRolldown(["fs", "path", "url", "util"])] } }
-				: { "esbuildOptions": { "plugins": [polyfillNodeEsbuild(["fs", "path", "url", "util"])] } },
+				? {
+						"rolldownOptions": {
+							"plugins": [
+								polyfillNodeRolldown(["fs", "path", "url", "util"])
+							]
+						}
+					}
+				: {
+						"esbuildOptions": {
+							"plugins": [
+								polyfillNodeEsbuild(["fs", "path", "url", "util"])
+							]
+						}
+					},
 			"publicDir": false
 		}));
 	}());
@@ -153,10 +177,15 @@ export async function serve(appRoot: string, port = 5173): Promise<DevServer> {
 	const server = http.createServer((req, res) => {
 		vite.middlewares(req, res, async () => {
 			try {
-				const urlPath = (req.url ?? "/").split("?")[0];
-				let file = urlPath === "/" ? "index.html" : urlPath.slice(1);
+				const [urlPath] = (req.url ?? "/").split("?");
+				let file = urlPath === "/"
+					? "index.html"
+					: urlPath.slice(1);
 
-				if (!file.endsWith(".html") || !fs.existsSync(path.join(appRoot, file))) { file = "index.html"; }
+				if (!file.endsWith(".html") || !fs.existsSync(path.join(appRoot, file))) {
+					file = "index.html";
+				}
+
 				const html = await vite.transformIndexHtml(req.url ?? "/", await fs.readFile(path.join(appRoot, file)));
 
 				res.setHeader("content-type", "text/html");
@@ -171,7 +200,9 @@ export async function serve(appRoot: string, port = 5173): Promise<DevServer> {
 
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
-		server.listen(port, () => { resolve(); });
+		server.listen(port, () => {
+			resolve();
+		});
 	});
 
 	const bound = (server.address() as net.AddressInfo).port;
@@ -183,7 +214,11 @@ export async function serve(appRoot: string, port = 5173): Promise<DevServer> {
 		"url": url,
 		"port": bound,
 		"close": async ({ "vite": closeVite = true } = {}) => {
-			await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
+			await new Promise<void>((resolve) => {
+				server.close(() => {
+					resolve();
+				});
+			});
 
 			if (closeVite) {
 				delete shared[SERVER];

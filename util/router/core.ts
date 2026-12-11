@@ -11,8 +11,8 @@
 
 import * as path from "node:path";
 import * as url from "node:url";
-import * as fs from "@brianjenkins94/util/fs";
 import { find } from "@brianjenkins94/util/find";
+import * as fs from "@brianjenkins94/util/fs";
 import { getViteDevServer as getBaseViteDevServer } from "@brianjenkins94/util/vite/dev";
 
 let watcherAttached = false;

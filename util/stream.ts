@@ -15,6 +15,7 @@ class ReadLineStream extends Readable {
 		});
 	}
 
+	// eslint-disable-next-line ts/naming-convention -- Node's `Readable` calls this method by this name.
 	public override async _read(size: number): Promise<void> {
 		const readline = createInterface({
 			"input": this._readStream
@@ -26,7 +27,9 @@ class ReadLineStream extends Readable {
 			}
 		});
 
-		for await (const chunk of this._readStream) {}
+		for await (const chunk of this._readStream) {
+			// Read to the end; readline emits the lines.
+		}
 	}
 }
 
@@ -35,18 +38,17 @@ export function createReadLineStream(readStream, options = {}) {
 }
 
 class WriteMemoryStream extends Writable {
-	private readonly _decoder = new TextDecoder();
 	public data = "";
+	private readonly _decoder = new TextDecoder();
 
 	public constructor(options = {}) {
 		super(options);
 	}
 
-	public override _write(chunk: any, encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
+	// eslint-disable-next-line ts/naming-convention -- Node's `Writable` calls this method by this name.
+	public override _write(chunk: Uint8Array, encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
 		try {
-			chunk = this._decoder.decode(chunk, { "stream": true });
-
-			this.data += chunk;
+			this.data += this._decoder.decode(chunk, { "stream": true });
 
 			callback();
 		} catch (error) {

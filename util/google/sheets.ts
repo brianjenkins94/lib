@@ -6,6 +6,24 @@ import { OAuth2Client as GoogleOAuth2Client } from "googleapis-common";
 import { sheets as sheetsApi } from "googleapis/build/src/apis/sheets/index.js";
 import { fetchWrapper } from "./auth";
 
+function parseCell(cell) {
+	if (typeof cell === "string" && /^[{[].*[}\]]$/u.test(cell.trim())) {
+		try {
+			return JSON.parse(cell);
+		} catch {}
+	}
+
+	return cell;
+}
+
+function normalizeRows(rows = []) {
+	return rows.map((row) => {
+		return (Array.isArray(row)
+			? row
+			: [row]).map((cell) => parseCell(cell));
+	});
+}
+
 class Sheet {
 	private readonly sheetsApi;
 	private readonly spreadSheetId;
@@ -19,28 +37,12 @@ class Sheet {
 		this.spreadSheetId = spreadSheetId;
 	}
 
-	private parseCell(cell) {
-		if (typeof cell === "string" && /^[{[].*[}\]]$/.test(cell.trim())) {
-			try {
-				return JSON.parse(cell);
-			} catch {}
-		}
-
-		return cell;
-	}
-
-	private normalizeRows(rows = []) {
-		return rows.map((row) => {
-			return (Array.isArray(row) ? row : [row]).map((cell) => this.parseCell(cell));
-		});
-	}
-
 	public async get(range: string, options = { "valueRenderOption": "FORMATTED_VALUE" }) {
 		let ranges = range.split(";");
 
 		if (ranges.length > 1) {
 			ranges = await mapAsync(ranges, async (range) => {
-				if (/\d$/.test(range)) {
+				if (/\d$/u.test(range)) {
 					return range;
 				}
 
@@ -57,7 +59,7 @@ class Sheet {
 				"fields": "valueRanges(values)"
 			}))["data"]?.["valueRanges"] ?? [];
 
-			return rows.flatMap(({ values }) => this.normalizeRows(values));
+			return rows.flatMap(({ values }) => normalizeRows(values));
 		}
 
 		const rows = (await this.sheetsApi.spreadsheets.values.get({
@@ -67,7 +69,7 @@ class Sheet {
 			"fields": "values"
 		}))["data"]?.["values"] ?? [];
 
-		return this.normalizeRows(rows);
+		return normalizeRows(rows);
 	}
 
 	public async getMaxRange(sheetName: string) {

@@ -12,7 +12,11 @@ import { chromium } from "playwright";
 
 /** The newest Chromium in Playwright's browser cache, if any. */
 export async function cachedChromium(): Promise<string | undefined> {
-	const cache = process.env["PLAYWRIGHT_BROWSERS_PATH"] ?? path.join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : process.platform === "win32" ? "AppData/Local/ms-playwright" : ".cache/ms-playwright");
+	const caches: Partial<Record<NodeJS.Platform, string>> = {
+		"darwin": "Library/Caches/ms-playwright",
+		"win32": "AppData/Local/ms-playwright"
+	};
+	const cache = process.env["PLAYWRIGHT_BROWSERS_PATH"] ?? path.join(homedir(), caches[process.platform] ?? ".cache/ms-playwright");
 	const builds = fs.existsSync(cache)
 		? (await fs.readdir(cache)).filter((name) => /^chromium(?:_headless_shell)?-\d+$/u.test(name)).sort((left, right) => Number(right.split("-")[1]) - Number(left.split("-")[1]))
 		: [];
@@ -38,12 +42,23 @@ export async function launchChromium(options: LaunchOptions = {}): Promise<Brows
 	}
 
 	const cached = await cachedChromium();
-	const attempts: LaunchOptions[] = [{}, { "channel": "chrome" }, ...cached === undefined ? [] : [{ "executablePath": cached }]];
+	const attempts: LaunchOptions[] = [
+		{},
+		{ "channel": "chrome" },
+		...cached === undefined
+			? []
+			: [
+					{ "executablePath": cached }
+				]
+	];
 	const errors: unknown[] = [];
 
 	for (const attempt of attempts) {
 		try {
-			return await chromium.launch({ ...options, ...attempt });
+			return await chromium.launch({
+				...options,
+				...attempt
+			});
 		} catch (error) {
 			errors.push(error);
 		}

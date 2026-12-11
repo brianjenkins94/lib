@@ -27,7 +27,9 @@ function nextPageUrl(request, response, body, collected) {
 export async function defaultConditionCallback(accumulator, { request, response }, callCount) {
 	const body = await response.json();
 
-	const items = Array.isArray(body) ? body : body["items"];
+	const items = Array.isArray(body)
+		? body
+		: body["items"];
 
 	if (!Array.isArray(items) || items.length === 0) {
 		return accumulator;
@@ -42,7 +44,7 @@ export async function defaultConditionCallback(accumulator, { request, response 
 		: new Request(next, { "headers": request["headers"], "body": request["body"] });
 }
 
-export async function poll(url, query, { conditionCallback = defaultConditionCallback, initialValue = [], signal, onProgress, ...options }) {
+export async function poll(this: { "fetch": (url, query?, options?) => Promise<Response> }, url, query, { conditionCallback = defaultConditionCallback, initialValue = [], signal, onProgress, ...options }) {
 	if (typeof url === "string") {
 		url = new URL(url);
 	}
