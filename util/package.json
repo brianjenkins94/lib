@@ -40,6 +40,89 @@
     "vite": "*",
     "zod": "*"
   },
+  "peerDependenciesMeta": {
+    "@badgateway/oauth2-client": {
+      "optional": true
+    },
+    "@clack/prompts": {
+      "optional": true
+    },
+    "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "@opensearch-project/opensearch": {
+      "optional": true
+    },
+    "ajv": {
+      "optional": true
+    },
+    "cmd-ts": {
+      "optional": true
+    },
+    "ejs": {
+      "optional": true
+    },
+    "esbuild": {
+      "optional": true
+    },
+    "googleapis": {
+      "optional": true
+    },
+    "http-proxy-3": {
+      "optional": true
+    },
+    "hyperformula": {
+      "optional": true
+    },
+    "jose": {
+      "optional": true
+    },
+    "jsonc-parser": {
+      "optional": true
+    },
+    "jsonpath-plus": {
+      "optional": true
+    },
+    "jsx-async-runtime": {
+      "optional": true
+    },
+    "mime": {
+      "optional": true
+    },
+    "node-schedule": {
+      "optional": true
+    },
+    "oauth4webapi": {
+      "optional": true
+    },
+    "object-scan": {
+      "optional": true
+    },
+    "papaparse": {
+      "optional": true
+    },
+    "playwright": {
+      "optional": true
+    },
+    "pluralize": {
+      "optional": true
+    },
+    "rolldown": {
+      "optional": true
+    },
+    "tar-stream": {
+      "optional": true
+    },
+    "unenv": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
   "engines": {
     "node": ">=24.0.0",
     "npm": ">=10.0.0"
