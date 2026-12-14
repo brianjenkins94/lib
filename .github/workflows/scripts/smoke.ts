@@ -7,11 +7,10 @@ import * as path from "node:path";
  * Smoke-test each freshly-published package against its LIVE `@prerelease` Pages tarball (this run's build): install it into a throwaway
  * directory, then import every non-"." export to prove the published entrypoints resolve and load.
  *
- * Install with pnpm, not npm: pnpm is what consumers actually use, its auto-install-peers pulls the optional
- * peers an export might load, and npm's arborist crashes ("Cannot read properties of null (reading 'matches')")
- * on the URL tarball under the runner's bundled npm. An isolated temp dir (not the repo checkout, which is a
- * pnpm workspace) keeps the install standalone; minimumReleaseAge=0 so the just-published tarball isn't held
- * back by the supply-chain cooldown.
+ * Install with pnpm, not npm: pnpm is what consumers actually use, and npm's arborist crashes
+ * ("Cannot read properties of null (reading 'matches')") on the URL tarball under the runner's bundled npm. An
+ * isolated temp dir (not the repo checkout, which is a pnpm workspace) keeps the install standalone;
+ * minimumReleaseAge=0 so the just-published tarball isn't held back by the supply-chain cooldown.
  */
 
 const packages = process.argv.slice(2);
@@ -32,7 +31,15 @@ for (const pkg of packages) {
 	// minimumReleaseAge=0 so the just-published tarball isn't held back by the supply-chain cooldown.
 	execFileSync("pnpm", ["add", "--config.minimumReleaseAge=0", url], { "cwd": directory, "stdio": "inherit" });
 
-	const exportsMap = JSON.parse(readFileSync(path.join(directory, "node_modules", scoped, "package.json"), "utf8"))["exports"] as Record<string, unknown>;
+	const manifest = JSON.parse(readFileSync(path.join(directory, "node_modules", scoped, "package.json"), "utf8")) as { "exports": Record<string, unknown>; "peerDependencies"?: Record<string, string> };
+	const exportsMap = manifest.exports;
+	// (its peers are optional, so a consumer declares those its imports load: this one imports every export)
+	const peers = Object.entries(manifest.peerDependencies ?? {}).map(([name, range]) => `${name}@${range}`);
+
+	if (peers.length > 0) {
+		execFileSync("pnpm", ["add", "--config.minimumReleaseAge=0", ...peers], { "cwd": directory, "stdio": "inherit" });
+	}
+
 	const specifiers = Object.keys(exportsMap).filter((key) => key !== ".").map((key) => scoped + key.slice(1));
 
 	// cwd = the install dir, so the bare specifiers resolve against its node_modules.
