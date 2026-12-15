@@ -6,10 +6,12 @@
  * envelope by its run id. Everything lives in git under `.silo/`, so it travels with the repo (the whole layout, and
  * who writes what: ./layout):
  *
- *   .silo/runs/<user>.jsonl                      one envelope per run, appended (a run kept local goes in
+ *   .silo/local/raw/<user>.jsonl                 one envelope per run, appended (a run kept local goes in
  *                                                local/runs/<user>.jsonl instead: RunScope)
- *   .silo/evidence/<user>/<env>/<file>.jsonl     what that user's runs in that environment observed of <file>: one
+ *   .silo/local/evidence/<user>/<env>/<file>.jsonl
+ *                                                what that user's runs in that environment observed of <file>: one
  *                                                line per (span, kind), sorted, summaries that fade as runs go by
+ *   .silo/runs/<user>.jsonl, .silo/evidence/     what a commit shares of both (./reduce)
  *   .silo/.gitattributes                         `*.jsonl merge=union`: a branch merge keeps both sides' lines,
  *                                                and the reader folds a span's duplicates
  *   .silo/local/                                 what stays on this machine (raw CPU profiles, full per-run detail):
@@ -204,25 +206,69 @@ export function envelopeLine(envelope: RunEnvelope): string {
 	return JSON.stringify({ "type": envelope.type, "version": VERSIONS.runs, ...envelope }) + "\n";
 }
 
-/** The envelopes in a runs file — a line that isn't one (a merge's leftovers, a hand edit), or of another version, is
- *  skipped — each run once
- *  (a branch merge can bring the same line in from both sides). */
+// Runs as they're shared, a line each, after the versions of the files they ran, each once: a run names them by id. An id
+// comes from what it names, so two branches' lines merge.
+export function storedRuns(runs: RunEnvelope[]): string {
+	const versions = new Map<string, { "file": string; "oid": string }>();
+	const lines = runs.map(function({ type, version, files, ...rest }) {
+		const ran = Object.entries(files).map(function([file, oid]) {
+			const id = digest(`${file}#${oid}`).slice(0, 8);
+
+			versions.set(id, { "file": file, "oid": oid });
+
+			return id;
+		});
+
+		return JSON.stringify({
+			"type": type,
+			"version": VERSIONS.storedRuns,
+			...rest,
+			"files": ran
+		}) + "\n";
+	});
+
+	return [
+		...[...versions].toSorted(([one], [other]) => one.localeCompare(other)).map(([id, { file, oid }]) => JSON.stringify({
+			"type": "file",
+			"id": id,
+			"file": file,
+			"oid": oid
+		}) + "\n"),
+		...lines
+	].join("");
+}
+
+/** The envelopes in a runs file, as they ended (envelopeLine) or as they're shared (storedRuns) — a line that isn't one
+ *  (a merge's leftovers, a hand edit), or of another version, is skipped — each run once (a branch merge can bring the
+ *  same line in from both sides). */
 export function parseRuns(text: string): RunEnvelope[] {
 	const runs = new Map<string, RunEnvelope>();
+	const versions = new Map<string, [string, string]>();
 
 	for (const line of text.split("\n")) {
 		try {
-			const value = JSON.parse(line) as Partial<RunEnvelope>;
+			const value = JSON.parse(line) as { "type"?: string; "id"?: string; "version"?: number; "file"?: string; "oid"?: string };
 
-			if (value.type === "run" && typeof value.id === "string" && readable(value, VERSIONS.runs)) {
+			if (value.type === "run" && typeof value.id === "string" && (value.version === VERSIONS.storedRuns || readable(value, VERSIONS.runs))) {
 				runs.set(value.id, value as RunEnvelope);
+			} else if (value.type === "file") {
+				versions.set(value.id, [value.file, value.oid]);
 			}
 		} catch { /* not a line of ours */ }
 	}
 
-	return [
-		...runs.values()
-	];
+	// (after the whole file, as a merge can leave a version's line below a run that names it)
+	return Array.from(runs.values(), (run) => (run.version === VERSIONS.storedRuns
+		? {
+				...run,
+				"version": VERSIONS.runs,
+				"files": Object.fromEntries((run.files as unknown as string[]).flatMap((id) => (versions.has(id)
+					? [
+							versions.get(id)
+						]
+					: [])))
+			}
+		: run));
 }
 
 /** What to ask the run ledger: runs that ran `file` (their entry, or any file they ran), by `user`, ended `since` (ISO);
@@ -1510,7 +1556,7 @@ if (isEntry(import.meta)) {
 		envelopeLine(run("v", "2026-10-01T00:00:00.000Z", "app.js")),
 		JSON.stringify({
 			...run("w", "2026-10-01T00:00:00.000Z", "app.js"),
-			"version": 2
+			"version": 99
 		})
 	].join("\n")).map((each) => each.id), ["v"]);
 

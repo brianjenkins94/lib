@@ -7,10 +7,11 @@
  *     .gitattributes                      `*.jsonl merge=union` — line files merge by keeping both sides
  *     policy.json                         SHARED · the contract: rules people wrote and review
  *     policy/<user>.json                  SHARED · one person's rules, layered over the contract
- *     runs/<user>.jsonl                   SHARED · one person's runs, an envelope a line (./evidence)
+ *     runs/<user>.jsonl                   SHARED · one person's runs that say something no later one does (./reduce)
  *     vouches/<user>.jsonl                SHARED · one person's test passes, for CI's choice of tests (./select)
- *     evidence/<user>/<env>/<file>.jsonl  SHARED · what one person's runs observed of a file (./evidence)
- *     evidence/<user>/<env>.jsonl         SHARED · the tests and ways in whose latest run there reached code (./evidence)
+ *     evidence/<user>/<runtime>/          SHARED · what one person's runs observed, as a commit reduces it (./reduce): a file
+ *                                                  a package, groups.jsonl (each list of tests that reached something),
+ *                                                  runs.jsonl (those tests) and measured.jsonl (times, as statistics)
  *     <collection>/<user>/<file>.jsonl    SHARED · one person's annotations of a file: notes, … (./annotations)
  *     baseline.json                       SHARED · the dependency-capability baseline (derived, regenerated: ./audit)
  *     features/<feature>.json             SHARED · the feature ledger, a file a feature: what's been decided about it
@@ -19,6 +20,10 @@
  *                                                  (the editor's: each range resolved a week old, kept until it changes)
  *     local/                              LOCAL  · this machine's alone, never committed:
  *       runs/<user>.jsonl                   runs too frequent or personal to share (an MCP server's tool calls)
+ *       raw/<user>.jsonl                    each program's newest runs, an envelope a line: what runs/ is reduced from
+ *       evidence/<user>/<env>/<file>.jsonl  every count of what its runs observed of a file (./evidence)
+ *       evidence/<user>/<env>.jsonl         the tests and ways in whose latest run there reached code (./evidence)
+ *       times/<user>/<env>/<program>.jsonl  each function's own time in a program's newest profiles (./reduce)
  *       samples/<file>.jsonl                value samples (a real value can hold secrets)
  *       traces/<file>.jsonl                 every run of a file kept here: its values as they were, the text it ran
  *                                             (never shared: a value can hold anything a run read — ./traces)
@@ -139,6 +144,23 @@ export const reachersPathFor = (user: string, environmentKey: string): string =>
 /** The same, on this machine only: every count, weight and run behind it, which change with each run. */
 export const localEvidencePathFor = (user: string, environmentKey: string, file: string): string => `${LOCAL_DIR}/evidence/${userFile(user)}/${environmentKey}/${file}.jsonl`;
 
+// The tests and ways in whose latest run in an environment reached code there, with the files each reached, beside that
+// environment's folder on this machine.
+export const localReachersPathFor = (user: string, environmentKey: string): string => `${LOCAL_DIR}/evidence/${userFile(user)}/${environmentKey}.jsonl`;
+
+// `user`'s runs to share, every one as it ended, on this machine: what a commit reduces into runsPath (./reduce).
+export const rawRunsPath = (user: string): string => `${LOCAL_DIR}/raw/${userFile(user)}.jsonl`;
+
+// Where `user`'s profiled runs keep each function's own time, in <environment>/<program>.jsonl (./reduce).
+export const localTimesDir = (user: string): string => `${LOCAL_DIR}/times/${userFile(user)}`;
+
+// An environment, whatever its engine's version: what's shared is kept by it, so a new browser isn't a new tree.
+export const runtimeOf = (environmentKey: string): string => environmentKey.replace(/-\d+(\.[^.]+)$/u, "$1");
+
+// What's shared of `user`'s evidence in a runtime (./reduce): a file for each package, the lists of tests (groups), who's
+// in them (runs), and the measurements (measured).
+export const sharedEvidenceDir = (user: string, runtime: string): string => `${SILO_DIR}/evidence/${userFile(user)}/${runtime}`;
+
 /** Where `user`'s annotations of `collection` (notes, …) on `file` go. */
 export const annotationsPath = (collection: string, user: string, file: string): string => `${SILO_DIR}/${slug(collection) ?? "annotations"}/${userFile(user)}/${file}.jsonl`;
 
@@ -165,6 +187,7 @@ export const VERSIONS = {
 	"features": 2,
 	"baseline": 1,
 	"runs": 1,
+	"storedRuns": 2,
 	"vouches": 1
 } as const;
 

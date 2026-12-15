@@ -17,22 +17,30 @@ import * as path from "node:path";
 import { isEntry } from "@brianjenkins94/util/env";
 import * as fs from "@brianjenkins94/util/fs";
 
-import { envelopeLine, parseRuns, userSlug } from "./evidence.js";
-import { runsPath } from "./layout.js";
+import { envelopeLine, parseRuns, storedRuns, userSlug } from "./evidence.js";
+import { rawRunsPath, runsPath } from "./layout.js";
 import { ensureSiloDir, siloPaths } from "./paths.js";
 
-/** Every run in the ledger this machine has: every user's shared runs, and the runs kept local here. */
+/** Every run in the ledger this machine has: every user's shared runs, those not shared yet, and those kept local here;
+ *  each once, as it ended where this machine has that. */
 export function loadRuns(paths: SiloPaths): RunEnvelope[] {
-	return [paths.runs, paths.localRuns].filter((folder) => fs.existsSync(folder)).flatMap((folder) => fs.readdirSync(folder).filter((name) => name.endsWith(".jsonl")).flatMap((name) => parseRuns(fs.readFileSync(path.join(folder, name)))));
+	const runs = [paths.runs, paths.localRuns, paths.rawRuns].filter((folder) => fs.existsSync(folder)).flatMap((folder) => fs.readdirSync(folder).filter((name) => name.endsWith(".jsonl")).flatMap((name) => parseRuns(fs.readFileSync(path.join(folder, name)))));
+
+	return [
+		...new Map(runs.map((run) => [run.id, run])).values()
+	];
 }
 
-/** Append one run's envelope to its user's file, shared or kept local (creating `.silo/` if needed). */
+/** Append one run's envelope to its user's file on this machine: `shared`, where a commit shares it from (./reduce), or
+ *  kept local (creating `.silo/` if needed). */
 export async function appendRun(paths: SiloPaths, envelope: RunEnvelope, scope: RunScope = "shared"): Promise<void> {
 	await ensureSiloDir(paths);
 	await fs.mkdir(scope === "local"
 		? paths.localRuns
-		: paths.runs, { "recursive": true });
-	await fs.appendFile(path.join(paths.root, runsPath(envelope.user, scope)), envelopeLine(envelope));
+		: paths.rawRuns, { "recursive": true });
+	await fs.appendFile(path.join(paths.root, scope === "local"
+		? runsPath(envelope.user, scope)
+		: rawRunsPath(envelope.user)), envelopeLine(envelope));
 }
 
 /** What this Node process runs on: Node's major version, the OS family, its cores and memory, and the machine's name
@@ -103,20 +111,35 @@ if (isEntry(import.meta)) {
 		// Nothing yet: no ledger.
 		assert.deepEqual(loadRuns(paths), []);
 
-		// Each user's shared runs go to their own file (collaborators never write the same one); reading takes every user's.
+		// Each user's runs go to their own file (collaborators never write the same one), on this machine until a commit
+		// shares them; reading takes every user's.
 		await appendRun(paths, run("a", "ada"));
 		await appendRun(paths, run("b", "ada"));
 		await appendRun(paths, run("c", "grace"));
-		assert.deepEqual(fs.readdirSync(paths.runs).toSorted(), ["ada.jsonl", "grace.jsonl"]);
+		assert.deepEqual(fs.readdirSync(paths.rawRuns).toSorted(), ["ada.jsonl", "grace.jsonl"]);
 
 		// A run kept local goes under local/ — out of git, so no collaborator sees it — and this machine still reads it.
 		await appendRun(paths, run("d", "ada"), "local");
 		assert.deepEqual(fs.readdirSync(paths.localRuns), ["ada.jsonl"]);
 		assert.deepEqual(loadRuns(paths).map((each) => each.id).toSorted(), ["a", "b", "c", "d"]);
+
+		// A run shared since is the same run, read once, and a collaborator's clone has only the shared ones, each with the
+		// files it ran.
+		await fs.mkdir(paths.runs);
+		await fs.writeFile(path.join(paths.runs, "ada.jsonl"), storedRuns([
+			run("a", "ada")
+		]));
+		assert.deepEqual(loadRuns(paths).map((each) => each.id).toSorted(), ["a", "b", "c", "d"]);
 		assert.deepEqual(loadRuns({
 			...paths,
-			"localRuns": path.join(root, "elsewhere")
-		}).map((each) => each.id).toSorted(), ["a", "b", "c"], "a collaborator's clone has only the shared runs");
+			"localRuns": path.join(root, "elsewhere"),
+			"rawRuns": path.join(root, "elsewhere")
+		}), [
+			{
+				...run("a", "ada"),
+				"version": 1
+			}
+		]);
 
 		// `.silo/` is seeded as the editor seeds it: `/local/` ignored, JSONL merged by line.
 		assert.ok(fs.readFileSync(path.join(paths.siloDir, ".gitignore")).split("\n").includes("/local/"));
