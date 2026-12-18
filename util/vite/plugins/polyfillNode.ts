@@ -40,6 +40,8 @@ const BEST: Record<string, string> = {
 	"assert": "assert",
 	// (Node 24's own events, ported: npm's events is Node 11's)
 	"events": "@brianjenkins94/util/node/events",
+	// (Node 24's own posix path, ported: pathe, unenv's, answers 5 of 14 calls differently, path-browserify 3)
+	"path": "@brianjenkins94/util/node/path",
 	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
 	"querystring": "@brianjenkins94/util/node/querystring",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
