@@ -39,11 +39,11 @@ const BEST: Record<string, string> = {
 	// (Node's own assert: unenv's fails without saying what differs, and compares deeply by JSON)
 	"assert": "assert",
 	// (Node 24's own events, ported: npm's events is Node 11's)
-	"events": "@brianjenkins94/util/stdlib/events",
+	"events": "@brianjenkins94/util/node/events",
 	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
-	"querystring": "@brianjenkins94/util/stdlib/querystring",
+	"querystring": "@brianjenkins94/util/node/querystring",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
-	"url": "@brianjenkins94/util/stdlib/url"
+	"url": "@brianjenkins94/util/node/url"
 };
 
 const UTIL = url.fileURLToPath(import.meta.url);
