@@ -44,6 +44,8 @@ const BEST: Record<string, string> = {
 	"path": "@brianjenkins94/util/node/path",
 	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
 	"querystring": "@brianjenkins94/util/node/querystring",
+	// (Node 18.19's own streams, the Node.js organization's port: unenv's Readable and Writable are mocks that throw)
+	"stream": "readable-stream",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
 	"url": "@brianjenkins94/util/node/url"
 };
