@@ -32,6 +32,15 @@ function unenvFile(id: string, importer: string | undefined, builtins: ReadonlyS
 		: undefined;
 }
 
+// Node's built-ins whose best module isn't unenv's (the editor's F-141, one stdlib for the browser), resolved from util,
+// beside which its consumer installs it, as it installs unenv. One that isn't installed is unenv's still.
+const BEST: Record<string, string> = {
+	// (Node's own assert: unenv's fails without saying what differs, and compares deeply by JSON)
+	"assert": "assert"
+};
+
+const UTIL = url.fileURLToPath(import.meta.url);
+
 /** unenv's globals, as rolldown's `transform.inject` takes them. */
 const GLOBALS = env.inject as Record<string, string | [string, string]>;
 
@@ -92,7 +101,19 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 				"build": INJECTED,
 				"worker": INJECTED
 			}),
-			"resolveId": (id: string, importer: string | undefined) => unenvFile(id, importer, listed)
+			"resolveId": async function(id: string, importer: string | undefined) {
+				const best = BEST[id.replace(/^node:/u, "")];
+
+				if (best !== undefined && (listed.has(base(id)) || isUnenv(importer))) {
+					const resolved = await this.resolve(best, UTIL, { "skipSelf": true });
+
+					if (resolved !== null) {
+						return resolved;
+					}
+				}
+
+				return unenvFile(id, importer, listed);
+			}
 		} as PluginOption
 	];
 }

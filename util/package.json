@@ -17,6 +17,7 @@
     "@modelcontextprotocol/sdk": "*",
     "@opensearch-project/opensearch": "*",
     "ajv": "^8",
+    "assert": "*",
     "cmd-ts": "*",
     "ejs": "*",
     "esbuild": "*",
@@ -54,6 +55,9 @@
       "optional": true
     },
     "ajv": {
+      "optional": true
+    },
+    "assert": {
       "optional": true
     },
     "cmd-ts": {
