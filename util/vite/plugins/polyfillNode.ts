@@ -32,11 +32,18 @@ function unenvFile(id: string, importer: string | undefined, builtins: ReadonlyS
 		: undefined;
 }
 
-// Node's built-ins whose best module isn't unenv's (the editor's F-141, one stdlib for the browser), resolved from util,
-// beside which its consumer installs it, as it installs unenv. One that isn't installed is unenv's still.
+// Node's built-ins whose best module isn't unenv's (the editor's F-141, one stdlib for the browser), resolved from util:
+// one of util's own ports, or a package its consumer installs beside it, as it installs unenv. One that isn't installed
+// is unenv's still.
 const BEST: Record<string, string> = {
 	// (Node's own assert: unenv's fails without saying what differs, and compares deeply by JSON)
-	"assert": "assert"
+	"assert": "assert",
+	// (Node 24's own events, ported: npm's events is Node 11's)
+	"events": "@brianjenkins94/util/stdlib/events",
+	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
+	"querystring": "@brianjenkins94/util/stdlib/querystring",
+	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
+	"url": "@brianjenkins94/util/stdlib/url"
 };
 
 const UTIL = url.fileURLToPath(import.meta.url);
