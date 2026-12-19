@@ -637,81 +637,78 @@ export { posix, win32 };
 export default posix;
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
-		const path = await import("node:path");
-		const node = path.posix;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const path = await import("node:path");
+	const node = path.posix;
 
-		function outcome(call) {
-			try {
-				return {
-					"value": call()
-				};
-			} catch (error) {
-				return {
-					"error": [error.name, error.code, error.message]
-				};
-			}
+	function outcome(call) {
+		try {
+			return {
+				"value": call()
+			};
+		} catch (error) {
+			return {
+				"error": [error.name, error.code, error.message]
+			};
 		}
+	}
 
-		function alike(call) {
-			assert.deepEqual(outcome(() => call(posix)), outcome(() => call(node)));
-		}
+	function alike(call) {
+		assert.deepEqual(outcome(() => call(posix)), outcome(() => call(node)));
+	}
 
-		// (what pathe answers differently: backslashes, a drive letter and a leading //, among the ordinary)
-		const paths = [
-			"",
-			".",
-			"..",
-			"/",
-			"//",
-			"///a",
-			"//a/b",
-			"/a/b/c",
-			"a/b/c/",
-			"a//b/../c/./d",
-			"../../a",
-			"/../a",
-			"C:\\a",
-			"C:/x",
-			"\\\\server\\share",
-			"a\\b/c",
-			"/a/b.c.d",
-			".bashrc",
-			"a.",
-			"/a/.b",
-			"a/b/..",
-			"~/x",
-			"/a/b/c/"
-		];
+	// (what pathe answers differently: backslashes, a drive letter and a leading //, among the ordinary)
+	const paths = [
+		"",
+		".",
+		"..",
+		"/",
+		"//",
+		"///a",
+		"//a/b",
+		"/a/b/c",
+		"a/b/c/",
+		"a//b/../c/./d",
+		"../../a",
+		"/../a",
+		"C:\\a",
+		"C:/x",
+		"\\\\server\\share",
+		"a\\b/c",
+		"/a/b.c.d",
+		".bashrc",
+		"a.",
+		"/a/.b",
+		"a/b/..",
+		"~/x",
+		"/a/b/c/"
+	];
 
-		for (const path of paths) {
-			alike((implementation) => [
-				implementation.normalize(path),
-				implementation.isAbsolute(path),
-				implementation.dirname(path),
-				implementation.basename(path),
-				implementation.basename(path, ".d"),
-				implementation.basename(path, "c"),
-				implementation.extname(path),
-				implementation.parse(path),
-				implementation.toNamespacedPath(path),
-				implementation.resolve("/root", path),
-				implementation.resolve(path),
-				implementation.join("a", path, "b"),
-				implementation.relative("/a/b", path),
-				implementation.relative(path, "/a/b/x")
-			]);
-		}
+	for (const path of paths) {
+		alike((implementation) => [
+			implementation.normalize(path),
+			implementation.isAbsolute(path),
+			implementation.dirname(path),
+			implementation.basename(path),
+			implementation.basename(path, ".d"),
+			implementation.basename(path, "c"),
+			implementation.extname(path),
+			implementation.parse(path),
+			implementation.toNamespacedPath(path),
+			implementation.resolve("/root", path),
+			implementation.resolve(path),
+			implementation.join("a", path, "b"),
+			implementation.relative("/a/b", path),
+			implementation.relative(path, "/a/b/x")
+		]);
+	}
 
-		alike((implementation) => implementation.join("C:\\a", "b"));
-		alike((implementation) => implementation.join());
-		alike((implementation) => implementation.format({ "root": "/", "dir": "/home/user", "base": "file.txt" }));
-		alike((implementation) => implementation.format({ "name": "file", "ext": "txt" }));
-		alike((implementation) => implementation.format({ "root": "/", "name": "file", "ext": ".txt" }));
-		alike((implementation) => implementation.format(null));
-		alike((implementation) => implementation.join("a", 5));
-		alike((implementation) => [implementation.sep, implementation.delimiter, implementation.posix === implementation]);
-	})();
+	alike((implementation) => implementation.join("C:\\a", "b"));
+	alike((implementation) => implementation.join());
+	alike((implementation) => implementation.format({ "root": "/", "dir": "/home/user", "base": "file.txt" }));
+	alike((implementation) => implementation.format({ "name": "file", "ext": "txt" }));
+	alike((implementation) => implementation.format({ "root": "/", "name": "file", "ext": ".txt" }));
+	alike((implementation) => implementation.format(null));
+	alike((implementation) => implementation.join("a", 5));
+	alike((implementation) => [implementation.sep, implementation.delimiter, implementation.posix === implementation]);
 }

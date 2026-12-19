@@ -6,12 +6,13 @@ import * as url from "node:url";
 import { isEntry } from "@brianjenkins94/util/env";
 import * as fs from "@brianjenkins94/util/fs";
 import { externalSpecifiers } from "@brianjenkins94/util/vite/external";
+import { inlineTests, withoutInlineTests } from "@brianjenkins94/util/vite/plugins/inlineTests";
 
 // Node's built-ins for a browser bundle (the editor's F-141, one stdlib for the browser): util/node's module of the
 // built-in's name, each of which says why it's the best, and otherwise Node's names, each throwing when it's called. The
 // globals code written for Node reads unimported (process, Buffer, global, setImmediate) are util/node's too, imported as
 // their built-ins are, so a bundle has one of each. A port's packages are util's peers: a build that lists a built-in
-// installs what its port imports.
+// installs what its port imports. A port's inline tests are left out, as a bundle's are, top-level await and all.
 
 /** A built-in's name, without `node:` and its subpath (`node:fs/promises` → `fs`). */
 const base = (id: string): string => id.replace(/^node:/u, "").split("/")[0];
@@ -141,6 +142,7 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 
 	return [
 		externalOptionalDeps(),
+		inlineTests(),
 		{
 			"name": "polyfill-node",
 			"enforce": "pre",
@@ -187,16 +189,19 @@ export function polyfillNodeRolldown(builtins: readonly string[] = builtinModule
 			return await builtinFile(id, listed, async (specifier, from) => this.resolve(specifier, from, { "skipSelf": true })) ?? null;
 		},
 		"load": (id) => unavailableModule(id) ?? null,
-		"transform": function(code) {
+		"transform": function(source, id) {
+			const code = withoutInlineTests(source, id);
 			// Inject each only where it's read as a free global — a property read (`process.platform`, `global[name]`), in a
 			// module that doesn't declare one of its own. Merely containing the word isn't enough: turndown (via just-bash) has
 			// `function process(node)`, and a `var process` on top of that is a redeclaration that fails the whole dependency
 			// bundle.
 			const shims = Object.entries(SHIMS).filter(([name]) => new RegExp(`(?<![\\w.$])${name}\\s*[.[]`, "u").test(code) && !new RegExp(`\\b(?:function|var|let|const|class)\\s+${name}\\b`, "u").test(code));
 
-			return shims.length > 0
-				? { "code": shims.map(([, shim]) => shim).join("") + code, "map": null }
-				: null;
+			if (shims.length > 0 || code !== source) {
+				return { "code": shims.map(([, shim]) => shim).join("") + code, "map": null };
+			}
+
+			return null;
 		}
 	};
 }

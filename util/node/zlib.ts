@@ -1895,218 +1895,217 @@ for (const [key, value] of Object.entries(constants)) {
 export default zlib;
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
-		const node = (await import("node:zlib")).default;
-		const port = zlib;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const node = (await import("node:zlib")).default;
+	const port = zlib;
 
-		function outcome(call) {
-			try {
-				return {
-					"value": call()
-				};
-			} catch (error) {
-				return {
-					"error": [
-						error.name,
-						error.code,
-						error.errno,
-						error.message
-					]
-				};
-			}
+	function outcome(call) {
+		try {
+			return {
+				"value": call()
+			};
+		} catch (error) {
+			return {
+				"error": [
+					error.name,
+					error.code,
+					error.errno,
+					error.message
+				]
+			};
 		}
+	}
 
-		async function settled(call): Promise<{ "value"?: Buffer; "error"?: unknown[] }> {
-			return new Promise((resolve) => {
-				call((error, value) => {
-					resolve(error
-						? {
-								"error": [
-									error.name,
-									error.code,
-									error.errno,
-									error.message
-								]
-							}
-						: { "value": value });
-				});
+	async function settled(call): Promise<{ "value"?: Buffer; "error"?: unknown[] }> {
+		return new Promise((resolve) => {
+			call((error, value) => {
+				resolve(error
+					? {
+							"error": [
+								error.name,
+								error.code,
+								error.errno,
+								error.message
+							]
+						}
+					: { "value": value });
 			});
+		});
+	}
+
+	// (enough to take several of Node's 16 KB chunks, and to repeat itself, as text does)
+	const text = Array.from({ "length": 6000 }, (_, index) => `line ${String(index)}: ${"abcdefghij".repeat(index % 7)}\n`).join("");
+	const noise = Buffer.from(Array.from({ "length": 70000 }, (_, index) => (index * 7919 + (index >> 3)) % 251));
+	const inputs = [
+		Buffer.alloc(0),
+		Buffer.from("hello"),
+		Buffer.from(text),
+		noise
+	];
+
+	const pairs = [
+		["deflateSync", "inflateSync"],
+		["gzipSync", "gunzipSync"],
+		["deflateRawSync", "inflateRawSync"],
+		["deflateSync", "unzipSync"],
+		["gzipSync", "unzipSync"]
+	];
+
+	// (what each compresses, the other decompresses: the bytes themselves differ, as Node's zlib is Chromium's)
+	for (const input of inputs) {
+		for (const [compress, decompress] of pairs) {
+			assert.deepEqual(node[decompress](port[compress](input)), input, `${compress} then Node's ${decompress}`);
+			assert.deepEqual(port[decompress](node[compress](input)), input, `Node's ${compress} then ${decompress}`);
 		}
 
-		// (enough to take several of Node's 16 KB chunks, and to repeat itself, as text does)
-		const text = Array.from({ "length": 6000 }, (_, index) => `line ${String(index)}: ${"abcdefghij".repeat(index % 7)}\n`).join("");
-		const noise = Buffer.from(Array.from({ "length": 70000 }, (_, index) => (index * 7919 + (index >> 3)) % 251));
-		const inputs = [
-			Buffer.alloc(0),
-			Buffer.from("hello"),
-			Buffer.from(text),
-			noise
-		];
-
-		const pairs = [
-			["deflateSync", "inflateSync"],
-			["gzipSync", "gunzipSync"],
-			["deflateRawSync", "inflateRawSync"],
-			["deflateSync", "unzipSync"],
-			["gzipSync", "unzipSync"]
-		];
-
-		// (what each compresses, the other decompresses: the bytes themselves differ, as Node's zlib is Chromium's)
-		for (const input of inputs) {
-			for (const [compress, decompress] of pairs) {
-				assert.deepEqual(node[decompress](port[compress](input)), input, `${compress} then Node's ${decompress}`);
-				assert.deepEqual(port[decompress](node[compress](input)), input, `Node's ${compress} then ${decompress}`);
-			}
-
-			for (const level of [0, 1, 9]) {
-				assert.deepEqual(node.inflateSync(port.deflateSync(input, { "level": level })), input, "the text back");
-			}
-
-			assert.deepEqual(port.inflateSync(port.deflateSync(input, { "chunkSize": 64 })), input, "the text back");
+		for (const level of [0, 1, 9]) {
+			assert.deepEqual(node.inflateSync(port.deflateSync(input, { "level": level })), input, "the text back");
 		}
 
-		assert.deepEqual(await settled((callback) => port.gzip(text, callback)).then(({ value }) => node.gunzipSync(value).toString()), text, "the text back");
-		assert.deepEqual(await settled((callback) => port.gunzip(node.gzipSync(text), callback)).then(({ value }) => String(value)), text, "the text back");
-		assert.deepEqual(await settled((callback) => port.deflateRaw(noise, { "level": 1 }, callback)).then(({ value }) => node.inflateRawSync(value as Buffer)), noise, "the text back");
+		assert.deepEqual(port.inflateSync(port.deflateSync(input, { "chunkSize": 64 })), input, "the text back");
+	}
 
-		// (a stream, written in pieces, read as it goes)
-		{
-			const gzip = port.createGzip();
-			const chunks = [];
+	assert.deepEqual(await settled((callback) => { port.gzip(text, callback); }).then(({ value }) => node.gunzipSync(value).toString()), text, "the text back");
+	assert.deepEqual(await settled((callback) => { port.gunzip(node.gzipSync(text), callback); }).then(({ value }) => String(value)), text, "the text back");
+	assert.deepEqual(await settled((callback) => { port.deflateRaw(noise, { "level": 1 }, callback); }).then(({ value }) => node.inflateRawSync(value)), noise, "the text back");
 
-			gzip.on("data", (chunk) => {
-				chunks.push(chunk);
-			});
+	// (a stream, written in pieces, read as it goes)
+	{
+		const gzip = port.createGzip();
+		const chunks = [];
 
-			const ended = new Promise((resolve) => {
-				gzip.on("end", resolve);
-			});
+		gzip.on("data", (chunk) => {
+			chunks.push(chunk);
+		});
 
-			for (let start = 0; start < text.length; start += 1000) {
-				gzip.write(text.slice(start, start + 1000));
-			}
+		const ended = new Promise((resolve) => {
+			gzip.on("end", resolve);
+		});
 
-			gzip.end();
-			await ended;
-			assert.equal(node.gunzipSync(Buffer.concat(chunks)).toString(), text, "the text back");
-			assert.equal(gzip.bytesWritten, Buffer.byteLength(text));
+		for (let start = 0; start < text.length; start += 1000) {
+			gzip.write(text.slice(start, start + 1000));
 		}
 
-		{
-			const gunzip = port.createGunzip();
-			const compressed = node.gzipSync(text);
-			const chunks = [];
+		gzip.end();
+		await ended;
+		assert.equal(node.gunzipSync(Buffer.concat(chunks)).toString(), text, "the text back");
+		assert.equal(gzip.bytesWritten, Buffer.byteLength(text));
+	}
 
-			gunzip.on("data", (chunk) => {
-				chunks.push(chunk);
-			});
+	{
+		const gunzip = port.createGunzip();
+		const compressed = node.gzipSync(text);
+		const chunks = [];
 
-			const ended = new Promise((resolve) => {
-				gunzip.on("end", resolve);
-			});
+		gunzip.on("data", (chunk) => {
+			chunks.push(chunk);
+		});
 
-			for (let start = 0; start < compressed.length; start += 333) {
-				gunzip.write(compressed.subarray(start, start + 333));
-			}
+		const ended = new Promise((resolve) => {
+			gunzip.on("end", resolve);
+		});
 
-			gunzip.end();
-			await ended;
-			assert.equal(Buffer.concat(chunks).toString(), text, "the text back");
+		for (let start = 0; start < compressed.length; start += 333) {
+			gunzip.write(compressed.subarray(start, start + 333));
 		}
 
-		// (a flush makes what's written so far readable before the end)
-		{
-			const deflate = port.createDeflate();
-			const chunks = [];
+		gunzip.end();
+		await ended;
+		assert.equal(Buffer.concat(chunks).toString(), text, "the text back");
+	}
 
-			deflate.on("data", (chunk) => {
-				chunks.push(chunk);
-			});
+	// (a flush makes what's written so far readable before the end)
+	{
+		const deflate = port.createDeflate();
+		const chunks = [];
 
-			deflate.write("flushed so far");
-			await new Promise((resolve) => {
-				deflate.flush(port.constants.Z_SYNC_FLUSH, resolve);
-			});
-			assert.equal(node.inflateSync(Buffer.concat(chunks), { "finishFlush": node.constants.Z_SYNC_FLUSH }).toString(), "flushed so far");
-			deflate.end();
-		}
+		deflate.on("data", (chunk) => {
+			chunks.push(chunk);
+		});
 
-		// (gzip members one after another are one stream, and zeros after the end are padding)
-		{
-			const members = Buffer.concat([
-				node.gzipSync("one "),
-				port.gzipSync("two "),
-				node.gzipSync("three"),
-				Buffer.alloc(8)
-			]);
+		deflate.write("flushed so far");
+		await new Promise((resolve) => {
+			deflate.flush(port.constants.Z_SYNC_FLUSH, resolve);
+		});
+		assert.equal(node.inflateSync(Buffer.concat(chunks), { "finishFlush": node.constants.Z_SYNC_FLUSH }).toString(), "flushed so far");
+		deflate.end();
+	}
 
-			assert.equal(port.gunzipSync(members).toString(), "one two three", "the text back");
-			assert.equal(port.unzipSync(members).toString(), "one two three", "the text back");
-		}
+	// (gzip members one after another are one stream, and zeros after the end are padding)
+	{
+		const members = Buffer.concat([
+			node.gzipSync("one "),
+			port.gzipSync("two "),
+			node.gzipSync("three"),
+			Buffer.alloc(8)
+		]);
 
-		const dictionary = Buffer.from("line abcdefghij");
+		assert.equal(port.gunzipSync(members).toString(), "one two three", "the text back");
+		assert.equal(port.unzipSync(members).toString(), "one two three", "the text back");
+	}
 
-		assert.equal(node.inflateSync(port.deflateSync("line abcdefghijabcdefghij", { "dictionary": dictionary }), { "dictionary": dictionary }).toString(), "line abcdefghijabcdefghij");
-		assert.equal(port.inflateSync(node.deflateSync("line abcdefghijabcdefghij", { "dictionary": dictionary }), { "dictionary": dictionary }).toString(), "line abcdefghijabcdefghij");
-		assert.equal(port.inflateRawSync(node.deflateRawSync("line abcdefghij", { "dictionary": dictionary }), { "dictionary": dictionary }).toString(), "line abcdefghij");
+	const dictionary = Buffer.from("line abcdefghij");
 
-		assert.equal(port.inflateSync(port.deflateSync(text), { "info": true }).buffer.toString(), text, "the text back");
+	assert.equal(node.inflateSync(port.deflateSync("line abcdefghijabcdefghij", { "dictionary": dictionary }), { "dictionary": dictionary }).toString(), "line abcdefghijabcdefghij");
+	assert.equal(port.inflateSync(node.deflateSync("line abcdefghijabcdefghij", { "dictionary": dictionary }), { "dictionary": dictionary }).toString(), "line abcdefghijabcdefghij");
+	assert.equal(port.inflateRawSync(node.deflateRawSync("line abcdefghij", { "dictionary": dictionary }), { "dictionary": dictionary }).toString(), "line abcdefghij");
 
-		const compressed = node.deflateSync(text);
-		const zipped = node.gzipSync(text);
+	assert.equal(port.inflateSync(port.deflateSync(text), { "info": true }).buffer.toString(), text, "the text back");
 
-		// (what goes wrong goes wrong as Node's does: the same error, code, errno and message)
-		for (const call of [
-			(implementation) => implementation.inflateSync(Buffer.from("not deflated at all")),
-			(implementation) => implementation.gunzipSync(compressed),
-			(implementation) => implementation.inflateSync(compressed.subarray(0, 100)),
-			(implementation) => implementation.gunzipSync(zipped.subarray(0, zipped.length - 3)),
-			(implementation) => implementation.inflateSync(node.deflateSync("x", { "dictionary": dictionary })),
-			(implementation) => implementation.inflateSync(node.deflateSync("x", { "dictionary": dictionary }), {
-				"dictionary": Buffer.from("other")
-			}),
-			(implementation) => implementation.inflateSync(compressed, { "maxOutputLength": 100 }),
-			(implementation) => implementation.gunzipSync(Buffer.concat([
-				zipped,
-				Buffer.from("junk")
-			]), { "rejectGarbageAfterEnd": true }),
-			(implementation) => implementation.deflateSync(42),
-			(implementation) => implementation.deflateSync("x", { "level": 99 }),
-			(implementation) => implementation.deflateSync("x", { "windowBits": Infinity }),
-			(implementation) => implementation.deflateSync("x", { "dictionary": "words" }),
-			(implementation) => implementation.gzipSync("x", { "windowBits": 8 }),
-			(implementation) => implementation.createDeflate({ "chunkSize": 10 }),
-			(implementation) => implementation.crc32(42),
-			(implementation) => implementation.crc32("x", -1)
-		]) {
-			assert.deepEqual(outcome(() => call(port)), outcome(() => call(node)), call.toString());
-		}
+	const compressed = node.deflateSync(text);
+	const zipped = node.gzipSync(text);
 
-		for (const call of [
-			(implementation, callback) => implementation.inflate(Buffer.from("not deflated at all"), callback),
-			(implementation, callback) => implementation.gunzip(zipped.subarray(0, 40), callback),
-			(implementation, callback) => implementation.unzip(Buffer.from([0x1F]), callback),
-			(implementation, callback) => implementation.inflate(compressed, { "maxOutputLength": 100 }, callback)
-		]) {
-			assert.deepEqual(await settled((callback) => call(port, callback)), await settled((callback) => call(node, callback)), call.toString());
-		}
+	// (what goes wrong goes wrong as Node's does: the same error, code, errno and message)
+	for (const call of [
+		(implementation) => implementation.inflateSync(Buffer.from("not deflated at all")),
+		(implementation) => implementation.gunzipSync(compressed),
+		(implementation) => implementation.inflateSync(compressed.subarray(0, 100)),
+		(implementation) => implementation.gunzipSync(zipped.subarray(0, zipped.length - 3)),
+		(implementation) => implementation.inflateSync(node.deflateSync("x", { "dictionary": dictionary })),
+		(implementation) => implementation.inflateSync(node.deflateSync("x", { "dictionary": dictionary }), {
+			"dictionary": Buffer.from("other")
+		}),
+		(implementation) => implementation.inflateSync(compressed, { "maxOutputLength": 100 }),
+		(implementation) => implementation.gunzipSync(Buffer.concat([
+			zipped,
+			Buffer.from("junk")
+		]), { "rejectGarbageAfterEnd": true }),
+		(implementation) => implementation.deflateSync(42),
+		(implementation) => implementation.deflateSync("x", { "level": 99 }),
+		(implementation) => implementation.deflateSync("x", { "windowBits": Infinity }),
+		(implementation) => implementation.deflateSync("x", { "dictionary": "words" }),
+		(implementation) => implementation.gzipSync("x", { "windowBits": 8 }),
+		(implementation) => implementation.createDeflate({ "chunkSize": 10 }),
+		(implementation) => implementation.crc32(42),
+		(implementation) => implementation.crc32("x", -1)
+	]) {
+		assert.deepEqual(outcome(() => call(port)), outcome(() => call(node)), call.toString());
+	}
 
-		for (const data of [
-			"",
-			"hello",
-			text,
-			noise,
-			new Uint16Array([1, 2, 3])
-		]) {
-			assert.equal(port.crc32(data), node.crc32(data));
-			assert.equal(port.crc32(data, 12345), node.crc32(data, 12345));
-		}
+	for (const call of [
+		(implementation, callback) => implementation.inflate(Buffer.from("not deflated at all"), callback),
+		(implementation, callback) => implementation.gunzip(zipped.subarray(0, 40), callback),
+		(implementation, callback) => implementation.unzip(Buffer.from([0x1F]), callback),
+		(implementation, callback) => implementation.inflate(compressed, { "maxOutputLength": 100 }, callback)
+	]) {
+		assert.deepEqual(await settled((callback) => call(port, callback)), await settled((callback) => call(node, callback)), call.toString());
+	}
 
-		assert.deepEqual({ ...port.constants }, { ...node.constants });
-		assert.deepEqual({ ...port.codes }, { ...Reflect.get(node, "codes") });
-		assert.equal(Reflect.get(port, "Z_BEST_COMPRESSION"), Reflect.get(node, "Z_BEST_COMPRESSION"));
-		assert.deepEqual(Object.keys(port).sort(), Object.keys(node).sort());
-	})();
+	for (const data of [
+		"",
+		"hello",
+		text,
+		noise,
+		new Uint16Array([1, 2, 3])
+	]) {
+		assert.equal(port.crc32(data), node.crc32(data));
+		assert.equal(port.crc32(data, 12345), node.crc32(data, 12345));
+	}
+
+	assert.deepEqual({ ...port.constants }, { ...node.constants });
+	assert.deepEqual({ ...port.codes }, {
+		...Reflect.get(node, "codes")
+	});
+	assert.equal(Reflect.get(port, "Z_BEST_COMPRESSION"), Reflect.get(node, "Z_BEST_COMPRESSION"));
+	assert.deepEqual(Object.keys(port).sort(), Object.keys(node).sort());
 }

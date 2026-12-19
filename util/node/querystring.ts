@@ -605,43 +605,40 @@ export { parse as decode, stringify as encode, qsEscape as escape, parse, string
 export default QueryString;
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
-		const node = await import("node:querystring");
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const node = await import("node:querystring");
 
-		// (each call runs on Node's querystring and on this port, and what each gives must be the same)
-		const alike = (call: (querystring: typeof QueryString) => unknown) => {
-			assert.deepEqual(call(QueryString), call(node as unknown as typeof QueryString));
-		};
+	// (each call runs on Node's querystring and on this port, and what each gives must be the same)
+	const alike = (call: (querystring: typeof QueryString) => unknown) => {
+		assert.deepEqual(call(QueryString), call(node as unknown as typeof QueryString));
+	};
 
-		alike((querystring) => querystring.parse("a=1&a=2&b=x%20y+z&c&=d&e=%E2%82%AC&f=%zz"));
-		alike((querystring) => querystring.parse("a:1;b:2", ";", ":"));
-		alike((querystring) => querystring.parse("a=1&b=2&c=3", null, null, { "maxKeys": 2 }));
-		alike((querystring) => querystring.stringify({
-			"a": [1, "two"],
-			"b": "x y&z€",
-			"c": true,
-			"d": null,
-			"e": undefined,
-			"f": 1e21,
-			"g": Number.NaN
-		}));
-		alike((querystring) => querystring.stringify({ "a": "b" }, ";", ":"));
-		alike((querystring) => [
-			querystring.escape("a b/ü😀"),
-			querystring.unescape("a%20b+c%2"),
-			querystring.unescape("a+b", true)
-		]);
-		alike((querystring) => [
-			...querystring.unescapeBuffer("%41%zz%e2%82%ac")
-		]);
+	alike((querystring) => querystring.parse("a=1&a=2&b=x%20y+z&c&=d&e=%E2%82%AC&f=%zz"));
+	alike((querystring) => querystring.parse("a:1;b:2", ";", ":"));
+	alike((querystring) => querystring.parse("a=1&b=2&c=3", null, null, { "maxKeys": 2 }));
+	alike((querystring) => querystring.stringify({
+		"a": [1, "two"],
+		"b": "x y&z€",
+		"c": true,
+		"d": null,
+		"e": undefined,
+		"f": 1e21,
+		"g": Number.NaN
+	}));
+	alike((querystring) => querystring.stringify({ "a": "b" }, ";", ":"));
+	alike((querystring) => [
+		querystring.escape("a b/ü😀"),
+		querystring.unescape("a%20b+c%2"),
+		querystring.unescape("a+b", true)
+	]);
+	alike((querystring) => [
+		...querystring.unescapeBuffer("%41%zz%e2%82%ac")
+	]);
 
-		// (every ASCII character, through each table: what passes unescaped, and what reads as hex)
-		const ascii = String.fromCharCode(...Array.from({ "length": 128 }, (_, code) => code));
+	// (every ASCII character, through each table: what passes unescaped, and what reads as hex)
+	const ascii = String.fromCharCode(...Array.from({ "length": 128 }, (_, code) => code));
 
-		alike((querystring) => querystring.escape(ascii));
-		alike((querystring) => [...ascii].map((char) => querystring.unescape(`%${char}A%A${char}`)));
-		alike((querystring) => [...ascii].map((char) => querystring.parse(`%${char}A=%A${char}`)));
-	})();
+	alike((querystring) => querystring.escape(ascii));
+	alike((querystring) => [...ascii].map((char) => querystring.unescape(`%${char}A%A${char}`)));
+	alike((querystring) => [...ascii].map((char) => querystring.parse(`%${char}A=%A${char}`)));
 }

@@ -909,157 +909,154 @@ Object.defineProperty(EventEmitter, "EventEmitterAsyncResource", { "value": Even
 export default EventEmitter;
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
-		const node = (await import("node:events")).default;
-		const ported = EventEmitter as unknown as typeof node;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const node = (await import("node:events")).default;
+	const ported = EventEmitter as unknown as typeof node;
 
-		// (each scenario runs on Node's events and on this port, and what each saw must be the same)
-		async function alike(scenario: (events: typeof node) => unknown) {
-			assert.deepEqual(await scenario(ported), await scenario(node));
+	// (each scenario runs on Node's events and on this port, and what each saw must be the same)
+	async function alike(scenario: (events: typeof node) => unknown) {
+		assert.deepEqual(await scenario(ported), await scenario(node));
+	}
+
+	await alike(function(events) {
+		const seen = [];
+		const emitter = new events.EventEmitter();
+		const first = (value) => seen.push(["first", value]);
+
+		emitter.on("data", first);
+		emitter.prependListener("data", (value) => seen.push(["prepended", value]));
+		emitter.once("data", (value) => seen.push(["once", value]));
+		seen.push(emitter.emit("data", 1), emitter.emit("data", 2), emitter.emit("nothing"));
+		emitter.off("data", first);
+		emitter.emit("data", 3);
+
+		return [
+			seen,
+			emitter.listenerCount("data"),
+			emitter.eventNames(),
+			emitter.listeners("data").length
+		];
+	});
+
+	await alike(function(events) {
+		const seen = [];
+		const emitter = new events.EventEmitter();
+
+		emitter.on(events.errorMonitor, (error) => seen.push(["monitored", error.message]));
+
+		try {
+			emitter.emit("error", new Error("boom"));
+		} catch (error) {
+			seen.push(["thrown", error.message]);
 		}
 
-		await alike(function(events) {
-			const seen = [];
-			const emitter = new events.EventEmitter();
-			const first = (value) => seen.push(["first", value]);
+		try {
+			emitter.emit("error", "a string");
+		} catch (error) {
+			seen.push([
+				"thrown",
+				error.code,
+				error.message,
+				error.context
+			]);
+		}
 
-			emitter.on("data", first);
-			emitter.prependListener("data", (value) => seen.push(["prepended", value]));
-			emitter.once("data", (value) => seen.push(["once", value]));
-			seen.push(emitter.emit("data", 1), emitter.emit("data", 2), emitter.emit("nothing"));
-			emitter.off("data", first);
-			emitter.emit("data", 3);
+		try {
+			emitter.on("data", 1 as never);
+		} catch (error) {
+			seen.push(["thrown", error.code, error.message]);
+		}
 
-			return [
-				seen,
-				emitter.listenerCount("data"),
-				emitter.eventNames(),
-				emitter.listeners("data").length
-			];
-		});
+		return seen;
+	});
 
-		await alike(function(events) {
-			const seen = [];
-			const emitter = new events.EventEmitter();
+	await alike(async function(events) {
+		const emitter = new events.EventEmitter();
 
-			emitter.on(events.errorMonitor, (error) => seen.push(["monitored", error.message]));
+		setTimeout(() => emitter.emit("ready", 1, 2), 1);
 
-			try {
-				emitter.emit("error", new Error("boom"));
-			} catch (error) {
-				seen.push(["thrown", error.message]);
-			}
+		const resolved = await events.once(emitter, "ready");
 
-			try {
-				emitter.emit("error", "a string");
-			} catch (error) {
-				seen.push([
-					"thrown",
-					error.code,
-					error.message,
-					error.context
-				]);
-			}
+		setTimeout(() => emitter.emit("error", new Error("failed")), 1);
 
-			try {
-				emitter.on("data", 1 as never);
-			} catch (error) {
-				seen.push(["thrown", error.code, error.message]);
-			}
+		const rejected = await events.once(emitter, "ready").catch((error: unknown) => (error as Error).message);
+		const controller = new AbortController();
 
-			return seen;
-		});
+		setTimeout(() => {
+			controller.abort();
+		}, 1);
 
-		await alike(async function(events) {
-			const emitter = new events.EventEmitter();
+		const aborted = await events.once(emitter, "ready", { "signal": controller.signal }).catch((error: unknown) => [(error as Error).name, (error as NodeJS.ErrnoException).code]);
 
-			setTimeout(() => emitter.emit("ready", 1, 2), 1);
+		return [
+			resolved,
+			rejected,
+			aborted,
+			emitter.listenerCount("ready"),
+			emitter.listenerCount("error")
+		];
+	});
 
-			const resolved = await events.once(emitter, "ready");
+	await alike(async function(events) {
+		const emitter = new events.EventEmitter();
+		const seen = [];
 
-			setTimeout(() => emitter.emit("error", new Error("failed")), 1);
+		setTimeout(function() {
+			emitter.emit("tick", 1);
+			emitter.emit("tick", 2, "two");
+			emitter.emit("end");
+		}, 1);
 
-			const rejected = await events.once(emitter, "ready").catch((error: unknown) => (error as Error).message);
-			const controller = new AbortController();
+		for await (const args of events.on(emitter, "tick", {
+			"close": ["end"]
+		})) {
+			seen.push(args);
+		}
 
-			setTimeout(() => {
-				controller.abort();
-			}, 1);
+		return [
+			seen,
+			emitter.listenerCount("tick"),
+			emitter.listenerCount("end")
+		];
+	});
 
-			const aborted = await events.once(emitter, "ready", { "signal": controller.signal }).catch((error: unknown) => [(error as Error).name, (error as NodeJS.ErrnoException).code]);
-
-			return [
-				resolved,
-				rejected,
-				aborted,
-				emitter.listenerCount("ready"),
-				emitter.listenerCount("error")
-			];
-		});
-
-		await alike(async function(events) {
-			const emitter = new events.EventEmitter();
-			const seen = [];
-
-			setTimeout(function() {
-				emitter.emit("tick", 1);
-				emitter.emit("tick", 2, "two");
-				emitter.emit("end");
-			}, 1);
-
-			for await (const args of events.on(emitter, "tick", {
-				"close": ["end"]
-			})) {
-				seen.push(args);
-			}
-
-			return [
-				seen,
-				emitter.listenerCount("tick"),
-				emitter.listenerCount("end")
-			];
-		});
-
-		await alike(async function(events) {
-			const emitter = new events.EventEmitter({ "captureRejections": true });
-			const seen = new Promise(function(resolve) {
-				emitter.on("error", (error: Error) => {
-					resolve(error.message);
-				});
+	await alike(async function(events) {
+		const emitter = new events.EventEmitter({ "captureRejections": true });
+		const seen = new Promise(function(resolve) {
+			emitter.on("error", (error: Error) => {
+				resolve(error.message);
 			});
-
-			emitter.on("work", async function() {
-				throw new Error("rejected");
-			});
-			emitter.emit("work");
-
-			return seen;
 		});
 
-		await alike(function(events) {
-			// (a class written before ES2015, calling the emitter on itself)
-			function Legacy() {
-				events.EventEmitter.call(this);
-			}
-
-			Object.setPrototypeOf(Legacy.prototype, events.EventEmitter.prototype);
-
-			const legacy = new Legacy();
-			let heard = 0;
-
-			legacy.on("x", () => {
-				heard += 1;
-			});
-			legacy.emit("x");
-
-			return [
-				heard,
-				legacy instanceof events.EventEmitter,
-				events.getEventListeners(legacy, "x").length,
-				events.getMaxListeners(legacy)
-			];
+		emitter.on("work", async function() {
+			throw new Error("rejected");
 		});
-	})();
+		emitter.emit("work");
+
+		return seen;
+	});
+
+	await alike(function(events) {
+		// (a class written before ES2015, calling the emitter on itself)
+		function Legacy() {
+			events.EventEmitter.call(this);
+		}
+
+		Object.setPrototypeOf(Legacy.prototype, events.EventEmitter.prototype);
+
+		const legacy = new Legacy();
+		let heard = 0;
+
+		legacy.on("x", () => {
+			heard += 1;
+		});
+		legacy.emit("x");
+
+		return [
+			heard,
+			legacy instanceof events.EventEmitter,
+			events.getEventListeners(legacy, "x").length,
+			events.getMaxListeners(legacy)
+		];
+	});
 }

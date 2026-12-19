@@ -98,38 +98,35 @@ export default {
 };
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
-		const ran: unknown[] = [];
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const ran: unknown[] = [];
 
-		// An immediate runs after what's running and its promises, with its values, and a cleared one doesn't. (Waiting
-		// on the last one also checks the process is kept going for it, and let go after: else this never ends.)
-		setImmediate((...values) => ran.push(...values), "a", "b");
-		clearImmediate(setImmediate(() => ran.push("cleared")));
-		queueMicrotask(() => ran.push("promise"));
-		ran.push("now");
-		await new Promise((resolve) => {
-			setImmediate(resolve);
+	// An immediate runs after what's running and its promises, with its values, and a cleared one doesn't. (Waiting
+	// on the last one also checks the process is kept going for it, and let go after: else this never ends.)
+	setImmediate((...values) => ran.push(...values), "a", "b");
+	clearImmediate(setImmediate(() => ran.push("cleared")));
+	queueMicrotask(() => ran.push("promise"));
+	ran.push("now");
+	await new Promise((resolve) => {
+		setImmediate(resolve);
+	});
+	assert.deepEqual(ran, ["now", "promise", "a", "b"]);
+
+	// A hundred nested immediates aren't held back 4 ms each, as nested timers of 0 are.
+	const start = performance.now();
+
+	await new Promise<void>((resolve) => {
+		let left = 100;
+
+		setImmediate(function next() {
+			left -= 1;
+
+			if (left === 0) {
+				resolve();
+			} else {
+				setImmediate(next);
+			}
 		});
-		assert.deepEqual(ran, ["now", "promise", "a", "b"]);
-
-		// A hundred nested immediates aren't held back 4 ms each, as nested timers of 0 are.
-		const start = performance.now();
-
-		await new Promise<void>((resolve) => {
-			let left = 100;
-
-			setImmediate(function next() {
-				left -= 1;
-
-				if (left === 0) {
-					resolve();
-				} else {
-					setImmediate(next);
-				}
-			});
-		});
-		assert.ok(performance.now() - start < 200);
-	})();
+	});
+	assert.ok(performance.now() - start < 200);
 }

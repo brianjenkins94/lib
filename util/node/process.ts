@@ -38,19 +38,16 @@ const process = {
 export default process;
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 
-		// A run's own env is read and written through, as a program's worker has one.
-		assert.equal(env["PATH"], Reflect.get(globalThis, "process").env["PATH"]);
+	// A run's own env is read and written through, as a program's worker has one.
+	assert.equal(env["PATH"], Reflect.get(globalThis, "process").env["PATH"]);
 
-		// nextTick runs its callback with its values, after what's running now.
-		const ran: unknown[] = [];
+	// nextTick runs its callback with its values, after what's running now.
+	const ran: unknown[] = [];
 
-		nextTick((...values) => ran.push(...values), 1, 2);
-		ran.push(0);
-		await Promise.resolve();
-		assert.deepEqual(ran, [0, 1, 2]);
-	})();
+	nextTick((...values) => ran.push(...values), 1, 2);
+	ran.push(0);
+	await Promise.resolve();
+	assert.deepEqual(ran, [0, 1, 2]);
 }

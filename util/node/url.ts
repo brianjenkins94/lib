@@ -1512,7 +1512,7 @@ const { URL, URLSearchParams } = globalThis;
 
 export { urlFormat as format, urlParse as parse, urlResolve as resolve, urlResolveObject as resolveObject, URL, Url, URLSearchParams };
 
-export default {
+const ported = {
 	"Url": Url,
 	"parse": urlParse,
 	"resolve": urlResolve,
@@ -1529,107 +1529,105 @@ export default {
 	"urlToHttpOptions": urlToHttpOptions
 };
 
+export default ported;
+
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
-	void (async function() {
-		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
-		const node = await import("node:url");
-		const ported = await import("./url");
+	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+	const node = await import("node:url");
 
-		function outcome(call) {
-			try {
-				return {
-					"value": call()
-				};
-			} catch (error) {
-				return {
-					"error": [error.name, error.code, error.message]
-				};
-			}
+	function outcome(call) {
+		try {
+			return {
+				"value": call()
+			};
+		} catch (error) {
+			return {
+				"error": [error.name, error.code, error.message]
+			};
 		}
+	}
 
-		function alike(call) {
-			assert.deepEqual(outcome(() => call(ported)), outcome(() => call(node)));
+	function alike(call) {
+		assert.deepEqual(outcome(() => call(ported)), outcome(() => call(node)));
+	}
+
+	process.noDeprecation = true;
+
+	// (url.parse, on what packages hand it)
+	for (const input of [
+		"http://user:pw@host.com:8080/p/a/t/h?query=string#hash",
+		"HTTP://WWW.Example.COM/a b?c d#e f",
+		"//host/path",
+		"/path?x=1&x=2",
+		"mailto:someone@example.com",
+		"javascript:alert(1)",
+		"file:///C:/x/y",
+		"http://[::1]:3000/",
+		"http://ñ.com/",
+		"http://a b\u0000",
+		"http://[a\u0000]/",
+		"http://x.com:abc/",
+		"  http://trim.me/\t",
+		"http://a.com\\b\\c",
+		"git+ssh://git@github.com:owner/repo.git"
+	]) {
+		alike((url) => JSON.stringify(url.parse(input)));
+		alike((url) => JSON.stringify(url.parse(input, true)));
+		alike((url) => JSON.stringify(url.parse(input, false, true)));
+	}
+
+	// (url.format, of a parsed URL, an object, a string and a WHATWG URL)
+	alike((url) => url.format(url.parse("http://user@host.com:80/a?b=c#d")));
+	alike((url) => url.format({
+		"protocol": "https",
+		"hostname": "example.com",
+		"pathname": "/a b",
+		"query": {
+			"x": [1, 2],
+			"y": "z"
 		}
+	}));
+	alike((url) => url.format("http://example.com/x"));
+	alike((url) => url.format(new URL("http://user:pw@example.com/?a#b"), { "auth": false, "search": false, "fragment": false }));
+	alike((url) => url.format(5));
 
-		process.noDeprecation = true;
+	// (url.resolve, as a browser resolves an anchor)
+	for (const [from, to] of [
+		["/one/two/three", "four"],
+		["http://example.com/", "/one"],
+		["http://example.com/one", "/two"],
+		["http://example.com/a/b/", "../c/./d"],
+		["http://example.com/a", "//other.com/b"],
+		["mailto:a@b.com", "c"],
+		["wss://a.com/b", "c"],
+		["http://a/b/c/d;p?q", "g?y#s"]
+	]) {
+		alike((url) => url.resolve(from, to));
+		alike((url) => JSON.stringify(url.resolveObject(from, to)));
+	}
 
-		// (url.parse, on what packages hand it)
-		for (const input of [
-			"http://user:pw@host.com:8080/p/a/t/h?query=string#hash",
-			"HTTP://WWW.Example.COM/a b?c d#e f",
-			"//host/path",
-			"/path?x=1&x=2",
-			"mailto:someone@example.com",
-			"javascript:alert(1)",
-			"file:///C:/x/y",
-			"http://[::1]:3000/",
-			"http://ñ.com/",
-			"http://a b\u0000",
-			"http://[a\u0000]/",
-			"http://x.com:abc/",
-			"  http://trim.me/\t",
-			"http://a.com\\b\\c",
-			"git+ssh://git@github.com:owner/repo.git"
-		]) {
-			alike((url) => JSON.stringify(url.parse(input)));
-			alike((url) => JSON.stringify(url.parse(input, true)));
-			alike((url) => JSON.stringify(url.parse(input, false, true)));
-		}
+	// (domains, HTTP options and file URLs)
+	alike((url) => [
+		url.domainToASCII("ñ.com"),
+		url.domainToASCII("xn--iñvalid.com"),
+		url.domainToASCII("0x7f.1")
+	]);
+	alike((url) => url.urlToHttpOptions(new URL("http://a%20b:c@[::1]:81/p?q#h")));
+	alike((url) => url.urlToHttpOptions(null));
 
-		// (url.format, of a parsed URL, an object, a string and a WHATWG URL)
-		alike((url) => url.format(url.parse("http://user@host.com:80/a?b=c#d")));
-		alike((url) => url.format({
-			"protocol": "https",
-			"hostname": "example.com",
-			"pathname": "/a b",
-			"query": {
-				"x": [1, 2],
-				"y": "z"
-			}
-		}));
-		alike((url) => url.format("http://example.com/x"));
-		alike((url) => url.format(new URL("http://user:pw@example.com/?a#b"), { "auth": false, "search": false, "fragment": false }));
-		alike((url) => url.format(5));
+	for (const input of [
+		"file:///a/b%20c",
+		"file:///a%2fb",
+		"file://host/x",
+		"http://x/",
+		"file:///C:/a/b"
+	]) {
+		alike((url) => url.fileURLToPath(input, { "windows": false }));
+		alike((url) => url.fileURLToPath(input, { "windows": true }));
+	}
 
-		// (url.resolve, as a browser resolves an anchor)
-		for (const [from, to] of [
-			["/one/two/three", "four"],
-			["http://example.com/", "/one"],
-			["http://example.com/one", "/two"],
-			["http://example.com/a/b/", "../c/./d"],
-			["http://example.com/a", "//other.com/b"],
-			["mailto:a@b.com", "c"],
-			["wss://a.com/b", "c"],
-			["http://a/b/c/d;p?q", "g?y#s"]
-		]) {
-			alike((url) => url.resolve(from, to));
-			alike((url) => JSON.stringify(url.resolveObject(from, to)));
-		}
+	const ascii = String.fromCharCode(...Array.from({ "length": 127 }, (_, code) => code + 1));
 
-		// (domains, HTTP options and file URLs)
-		alike((url) => [
-			url.domainToASCII("ñ.com"),
-			url.domainToASCII("xn--iñvalid.com"),
-			url.domainToASCII("0x7f.1")
-		]);
-		alike((url) => url.urlToHttpOptions(new URL("http://a%20b:c@[::1]:81/p?q#h")));
-		alike((url) => url.urlToHttpOptions(null));
-
-		for (const input of [
-			"file:///a/b%20c",
-			"file:///a%2fb",
-			"file://host/x",
-			"http://x/",
-			"file:///C:/a/b"
-		]) {
-			alike((url) => url.fileURLToPath(input, { "windows": false }));
-			alike((url) => url.fileURLToPath(input, { "windows": true }));
-		}
-
-		const ascii = String.fromCharCode(...Array.from({ "length": 127 }, (_, code) => code + 1));
-
-		alike((url) => url.pathToFileURL(`/a/${ascii}/ü😀/`, { "windows": false }).href);
-		alike((url) => url.pathToFileURL(5));
-	})();
+	alike((url) => url.pathToFileURL(`/a/${ascii}/ü😀/`, { "windows": false }).href);
+	alike((url) => url.pathToFileURL(5));
 }
