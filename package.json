@@ -43,6 +43,7 @@
     "node-schedule": "latest",
     "oauth4webapi": "^3",
     "object-scan": "latest",
+    "pako": "latest",
     "papaparse": "latest",
     "playwright": "latest",
     "pluralize": "latest",

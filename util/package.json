@@ -32,6 +32,7 @@
     "node-schedule": "*",
     "oauth4webapi": "^3",
     "object-scan": "*",
+    "pako": "*",
     "papaparse": "*",
     "playwright": "*",
     "pluralize": "*",
@@ -101,6 +102,9 @@
       "optional": true
     },
     "object-scan": {
+      "optional": true
+    },
+    "pako": {
       "optional": true
     },
     "papaparse": {

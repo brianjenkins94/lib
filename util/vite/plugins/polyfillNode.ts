@@ -3,6 +3,7 @@ import type { Plugin as RolldownPlugin } from "rolldown";
 import type { PluginOption } from "vite";
 import { builtinModules } from "node:module";
 import * as url from "node:url";
+import * as fs from "@brianjenkins94/util/fs";
 import { externalSpecifiers } from "@brianjenkins94/util/vite/external";
 import { defineEnv } from "unenv";
 
@@ -47,8 +48,34 @@ const BEST: Record<string, string> = {
 	// (Node 18.19's own streams, the Node.js organization's port: unenv's Readable and Writable are mocks that throw)
 	"stream": "readable-stream",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
-	"url": "@brianjenkins94/util/node/url"
+	"url": "@brianjenkins94/util/node/url",
+	// (Node 24's own zlib, ported onto pako, zlib's own C ported: unenv's has no Deflate or Inflate, browserify-zlib is Node 8's)
+	"zlib": "@brianjenkins94/util/node/zlib"
 };
+
+// (what a port imports that's installed only where it's wanted, and the major version it's written for: without it, the
+// built-in stays unenv's)
+const NEEDS: Record<string, [string, number]> = {
+	"zlib": ["pako", 3]
+};
+
+// (whether what `name` needs is installed, as `resolve` finds it, in a version it's written for)
+async function hasNeeds(name: string, resolve: (id: string) => Promise<{ "id": string } | null>): Promise<boolean> {
+	if (NEEDS[name] === undefined) {
+		return true;
+	}
+
+	const [needed, major] = NEEDS[name];
+	const resolved = await resolve(`${needed}/package.json`);
+
+	if (resolved === null) {
+		return false;
+	}
+
+	const { version } = JSON.parse(await fs.readFile(resolved.id)) as { "version": string };
+
+	return Number.parseInt(version, 10) >= major;
+}
 
 const UTIL = url.fileURLToPath(import.meta.url);
 
@@ -113,12 +140,14 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 				"worker": INJECTED
 			}),
 			"resolveId": async function(id: string, importer: string | undefined) {
-				const best = BEST[id.replace(/^node:/u, "")];
+				const name = id.replace(/^node:/u, "");
+				const best = BEST[name];
 
 				if (best !== undefined && (listed.has(base(id)) || isUnenv(importer))) {
 					const resolved = await this.resolve(best, UTIL, { "skipSelf": true });
 
-					if (resolved !== null) {
+					// (what the port needs is looked up where the port is, as its own import will be)
+					if (resolved !== null && await hasNeeds(name, async (needed) => this.resolve(needed, resolved.id, { "skipSelf": true }))) {
 						return resolved;
 					}
 				}

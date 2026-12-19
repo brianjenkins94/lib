@@ -58,24 +58,68 @@ function coded<E extends Error>(error: E, code: string): E {
 	return error;
 }
 
+// (Node names these as types, in lower case, and any other capitalized name as a class)
+const kTypes = [
+	"string",
+	"function",
+	"number",
+	"object",
+	"Function",
+	"Object",
+	"boolean",
+	"bigint",
+	"symbol"
+];
+
+function listed(names: string[]): string {
+	return names.length > 2
+		? `${names.slice(0, -1).join(", ")}, or ${names.at(-1)}`
+		: names.join(" or ");
+}
+
 export class ErrInvalidArgType extends TypeError {
 	public constructor(name: string, expected: string | string[], actual: unknown) {
-		// (Node names Function and Object as types, and any other capitalized name as a class)
-		const types = [expected].flat().map((type) => (type === "Function" || type === "Object"
-			? type.toLowerCase()
-			: type));
-		const listed = types.length > 2
-			? `${types.slice(0, -1).join(", ")}, or ${types.at(-1)}`
-			: types.join(" or ");
-		const kind = /^[A-Z]/u.test(types[0])
-			? "an instance of"
-			: types.length > 1
+		const types = [];
+		const instances = [];
+		const other = [];
+
+		for (const value of [expected].flat()) {
+			if (kTypes.includes(value)) {
+				types.push(value.toLowerCase());
+			} else if (/^[A-Z][\w$]*$/u.test(value)) {
+				instances.push(value);
+			} else {
+				other.push(value);
+			}
+		}
+
+		// (object goes among the classes when there are any, to tell them apart)
+		if (instances.length > 0 && types.includes("object")) {
+			types.splice(types.indexOf("object"), 1);
+			instances.push("Object");
+		}
+
+		const kinds = [];
+
+		if (types.length > 0) {
+			kinds.push(`${types.length > 1
 				? "one of type"
-				: "of type";
+				: "of type"} ${listed(types)}`);
+		}
+
+		if (instances.length > 0) {
+			kinds.push(`an instance of ${listed(instances)}`);
+		}
+
+		if (other.length > 0) {
+			kinds.push(other.length > 1
+				? `one of ${listed(other)}`
+				: other[0]);
+		}
 
 		super(`The "${name}" ${name.includes(".")
 			? "property"
-			: "argument"} must be ${kind} ${listed}. ${describe(actual)}`);
+			: "argument"} must be ${kinds.join(" or ")}. ${describe(actual)}`);
 		coded(this, "ERR_INVALID_ARG_TYPE");
 	}
 }
@@ -84,6 +128,34 @@ export class ErrOutOfRange extends RangeError {
 	public constructor(name: string, range: string, actual: unknown) {
 		super(`The value of "${name}" is out of range. It must be ${range}. Received ${String(actual)}`);
 		coded(this, "ERR_OUT_OF_RANGE");
+	}
+}
+
+export class ErrBufferTooLarge extends RangeError {
+	public constructor(max: number) {
+		super(`Cannot create a Buffer larger than ${String(max)} bytes`);
+		coded(this, "ERR_BUFFER_TOO_LARGE");
+	}
+}
+
+export class ErrBrotliInvalidParam extends RangeError {
+	public constructor(key: string) {
+		super(`${key} is not a valid Brotli parameter`);
+		coded(this, "ERR_BROTLI_INVALID_PARAM");
+	}
+}
+
+export class ErrZstdInvalidParam extends RangeError {
+	public constructor(key: string) {
+		super(`${key} is not a valid zstd parameter`);
+		coded(this, "ERR_ZSTD_INVALID_PARAM");
+	}
+}
+
+export class ErrTrailingJunkAfterStreamEnd extends TypeError {
+	public constructor() {
+		super("Trailing junk found after the end of the compressed stream");
+		coded(this, "ERR_TRAILING_JUNK_AFTER_STREAM_END");
 	}
 }
 
@@ -227,6 +299,43 @@ export function validateInteger(value: unknown, name: string, min = Number.MIN_S
 	if (value < min || value > max) {
 		throw new ErrOutOfRange(name, `>= ${String(min)} && <= ${String(max)}`, value);
 	}
+}
+
+export function validateUint32(value: unknown, name: string, positive = false): void {
+	validateInteger(value, name, positive
+		? 1
+		: 0, 4294967295);
+}
+
+// (false for undefined and NaN, which mean "the default")
+export function validateFiniteNumber(value: unknown, name: string): boolean {
+	if (value === undefined) {
+		return false;
+	}
+
+	if (Number.isFinite(value)) {
+		return true;
+	}
+
+	if (Number.isNaN(value)) {
+		return false;
+	}
+
+	validateNumber(value, name);
+
+	throw new ErrOutOfRange(name, "a finite number", value);
+}
+
+export function checkRangesOrGetDefault(value: unknown, name: string, lower: number, upper: number, fallback?: number): number {
+	if (!validateFiniteNumber(value, name)) {
+		return fallback;
+	}
+
+	if ((value as number) < lower || (value as number) > upper) {
+		throw new ErrOutOfRange(name, `>= ${String(lower)} and <= ${String(upper)}`, value);
+	}
+
+	return value as number;
 }
 
 export function validateAbortSignal(signal: unknown, name: string): void {
