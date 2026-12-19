@@ -1,4 +1,4 @@
-// util/env's isEntry, which a port can't import: env imports node:process, whose module imports node:events, a port
+// util/env's isEntry, which a port can't import: env imports node:path and node:url, both ports, so a port's import of it is a cycle
 export function isEntry(meta: { "url": string }): boolean {
 	const process = Reflect.get(globalThis, "process") as NodeJS.Process | undefined;
 	const entry = process?.argv?.[1];

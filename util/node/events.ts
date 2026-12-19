@@ -909,7 +909,7 @@ Object.defineProperty(EventEmitter, "EventEmitterAsyncResource", { "value": Even
 export default EventEmitter;
 
 if (isEntry(import.meta)) {
-	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle, in node:process's import cycle.
+	// eslint-disable-next-line no-void -- A port's entry check isn't util/env's, which a build turns false: a top-level await here would stay in a bundle.
 	void (async function() {
 		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 		const node = (await import("node:events")).default;
