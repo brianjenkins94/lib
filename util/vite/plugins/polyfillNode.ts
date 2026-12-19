@@ -38,8 +38,7 @@ const BEST: Record<string, string> = {
 	"events": "@brianjenkins94/util/node/events",
 	// (Node 24's own posix path, ported: pathe, unenv's, answers 5 of 14 calls differently, path-browserify 3)
 	"path": "@brianjenkins94/util/node/path",
-	// (a stand-in with what bundled code reads of a process without checking it's there, env, nextTick, cwd and the like:
-	// code that checks finds no process, as in a browser)
+	// (a stand-in with what bundled code reads of a process without checking it's there, env, nextTick, cwd and the like)
 	"process": "@brianjenkins94/util/node/process",
 	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
 	"querystring": "@brianjenkins94/util/node/querystring",
@@ -241,8 +240,8 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 export function polyfillNodeRolldown(builtins: readonly string[] = builtinModules): RolldownPlugin {
 	const listed = new Set(builtins.map(base));
 	// A minimal browser `process`, inlined (no import edge to churn the optimizer); `var` so it's a
-	// harmless no-op in a module that already has one.
-	const PROCESS_SHIM = `var process = globalThis.process ?? { "env": {}, "argv": [], "platform": "browser", "version": "", "versions": {}, "cwd": () => "/", "nextTick": (fn) => queueMicrotask(fn) };\n`;
+	// harmless no-op in a module that already has one. (util/node/process's stand-in, as a build injects it)
+	const PROCESS_SHIM = `var process = globalThis.process ?? { "env": {}, "argv": [], "platform": "", "cwd": () => "/", "nextTick": (fn) => queueMicrotask(fn) };\n`;
 
 	return {
 		"name": "polyfill-node-rolldown",

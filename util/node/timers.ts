@@ -1,15 +1,55 @@
 import { isEntry } from "./internal";
 
 // Node's timers, on a browser's: setImmediate runs its callback once what's running now and its promises are done, as a
-// timer of 0 does.
+// message posted to itself, which runs on the next turn, where a timer of 0 is held back 4 ms once nested.
+const waiting = new Map<number, () => void>();
+let channel: MessageChannel | undefined;
+let posted = 0;
+
+// (in Node a listening port keeps the process going: only while an immediate waits, as Node's own do)
+function listening(on: boolean): void {
+	const port = channel?.port1 as unknown as { "ref"?: () => void; "unref"?: () => void } | undefined;
+
+	if (on) {
+		port?.ref?.();
+	} else {
+		port?.unref?.();
+	}
+}
+
+function forget(id: number): void {
+	waiting.delete(id);
+
+	if (waiting.size === 0) {
+		listening(false);
+	}
+}
+
 class Immediate {
-	private readonly timeout: ReturnType<typeof globalThis.setTimeout>;
+	private readonly id: number;
 
 	// (a page has no event loop to keep alive, so this is only what ref and unref last said)
 	private referenced = true;
 
 	public constructor(callback: (...values: unknown[]) => void, values: unknown[]) {
-		this.timeout = globalThis.setTimeout(callback, 0, ...values);
+		posted += 1;
+		this.id = posted;
+		waiting.set(this.id, () => {
+			Reflect.apply(callback, undefined, values);
+		});
+
+		if (channel === undefined) {
+			channel = new MessageChannel();
+			channel.port1.onmessage = function({ data }: MessageEvent<number>) {
+				const run = waiting.get(data);
+
+				forget(data);
+				run?.();
+			};
+		}
+
+		listening(true);
+		channel.port2.postMessage(this.id);
 	}
 
 	public ref(): this {
@@ -29,7 +69,7 @@ class Immediate {
 	}
 
 	public [Symbol.dispose](): void {
-		globalThis.clearTimeout(this.timeout);
+		forget(this.id);
 	}
 }
 
@@ -63,14 +103,33 @@ if (isEntry(import.meta)) {
 		const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 		const ran: unknown[] = [];
 
-		// An immediate runs after what's running and its promises, with its values, and a cleared one doesn't.
+		// An immediate runs after what's running and its promises, with its values, and a cleared one doesn't. (Waiting
+		// on the last one also checks the process is kept going for it, and let go after: else this never ends.)
 		setImmediate((...values) => ran.push(...values), "a", "b");
 		clearImmediate(setImmediate(() => ran.push("cleared")));
 		queueMicrotask(() => ran.push("promise"));
 		ran.push("now");
 		await new Promise((resolve) => {
-			globalThis.setTimeout(resolve, 20);
+			setImmediate(resolve);
 		});
 		assert.deepEqual(ran, ["now", "promise", "a", "b"]);
+
+		// A hundred nested immediates aren't held back 4 ms each, as nested timers of 0 are.
+		const start = performance.now();
+
+		await new Promise<void>((resolve) => {
+			let left = 100;
+
+			setImmediate(function next() {
+				left -= 1;
+
+				if (left === 0) {
+					resolve();
+				} else {
+					setImmediate(next);
+				}
+			});
+		});
+		assert.ok(performance.now() - start < 200);
 	})();
 }

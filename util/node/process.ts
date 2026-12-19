@@ -1,8 +1,8 @@
 import { isEntry } from "./internal";
 
 // A stand-in for Node's process, for the bundled code that reads one without checking it's there: util/env's platform
-// and env, zlib's nextTick and emitWarning, path's cwd. It isn't Node's process: code that asks `typeof process` still
-// finds none.
+// and env, zlib's nextTick and emitWarning, path's cwd, juvy's argv. It isn't Node's process, though code that checks
+// for one finds it, since a bundle's `typeof process` is this too: with no versions.node, nothing takes it for Node.
 
 // (a process the page already has, as a run's worker gives its program, keeps its own env)
 const env: Record<string, string | undefined> = new Proxy({}, {
@@ -32,9 +32,7 @@ const process = {
 	"emitWarning": emitWarning,
 	"env": env,
 	"nextTick": nextTick,
-	"platform": "",
-	"version": "",
-	"versions": {} as Record<string, string>
+	"platform": ""
 };
 
 export default process;
