@@ -15,7 +15,10 @@
     "@badgateway/oauth2-client": "*",
     "@clack/prompts": "*",
     "@modelcontextprotocol/sdk": "*",
+    "@noble/curves": "*",
+    "@noble/hashes": "*",
     "@opensearch-project/opensearch": "*",
+    "@pkgjs/parseargs": "*",
     "ajv": "^8",
     "assert": "*",
     "buffer": "*",
@@ -30,6 +33,7 @@
     "jsonpath-plus": "*",
     "jsx-async-runtime": "*",
     "mime": "*",
+    "node-inspect-extracted": "*",
     "node-schedule": "*",
     "oauth4webapi": "^3",
     "object-scan": "*",
@@ -38,8 +42,8 @@
     "playwright": "*",
     "pluralize": "*",
     "readable-stream": "*",
-    "string_decoder": "*",
     "rolldown": "*",
+    "string_decoder": "*",
     "tar-stream": "*",
     "unenv": ">=2.0.0-rc.24",
     "vite": "*",
@@ -55,7 +59,16 @@
     "@modelcontextprotocol/sdk": {
       "optional": true
     },
+    "@noble/curves": {
+      "optional": true
+    },
+    "@noble/hashes": {
+      "optional": true
+    },
     "@opensearch-project/opensearch": {
+      "optional": true
+    },
+    "@pkgjs/parseargs": {
       "optional": true
     },
     "ajv": {
@@ -100,6 +113,9 @@
     "mime": {
       "optional": true
     },
+    "node-inspect-extracted": {
+      "optional": true
+    },
     "node-schedule": {
       "optional": true
     },
@@ -124,10 +140,10 @@
     "readable-stream": {
       "optional": true
     },
-    "string_decoder": {
+    "rolldown": {
       "optional": true
     },
-    "rolldown": {
+    "string_decoder": {
       "optional": true
     },
     "tar-stream": {

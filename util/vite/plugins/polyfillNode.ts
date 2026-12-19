@@ -34,10 +34,14 @@ const BEST: Record<string, string> = {
 	// (feross's Buffer, which unenv's is a copy of and nothing newer replaces, with Node's base64url, isUtf8 and isAscii,
 	// which unenv's throws on, and Node's other names, as unenv's has them)
 	"buffer": "@brianjenkins94/util/node/buffer",
+	// (Web Crypto, with @noble's hashes and curves where Node's call is synchronous, which Web Crypto can't be)
+	"crypto": "@brianjenkins94/util/node/crypto",
 	// (a channel by name, as a package that reports through one takes it when it loads)
 	"diagnostics_channel": "@brianjenkins94/util/node/diagnostics_channel",
 	// (Node 24's own events, ported: npm's events is Node 11's)
 	"events": "@brianjenkins94/util/node/events",
+	// (the page's cores, and made-up names where a page has no machine to describe)
+	"os": "@brianjenkins94/util/node/os",
 	// (Node 24's own posix path, ported: pathe, unenv's, answers 5 of 14 calls differently, path-browserify 3)
 	"path": "@brianjenkins94/util/node/path",
 	// (a stand-in with what bundled code reads of a process without checking it's there, env, nextTick, cwd and the like)
@@ -56,36 +60,51 @@ const BEST: Record<string, string> = {
 	"tty": "@brianjenkins94/util/node/tty",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
 	"url": "@brianjenkins94/util/node/url",
+	// (Node's own inspect, format and parseArgs, each published apart: npm's util has 9 of Node 24's 35 exports, unenv's 15)
+	"util": "@brianjenkins94/util/node/util",
 	// (code run in the page's own realm, a new context's names given to a function around it)
 	"vm": "@brianjenkins94/util/node/vm",
 	// (Node 24's own zlib, ported onto pako, zlib's own C ported: unenv's has no Deflate or Inflate, browserify-zlib is Node 8's)
 	"zlib": "@brianjenkins94/util/node/zlib"
 };
 
-// (what a port imports that's installed only where it's wanted, and the major version it's written for: without it, the
-// built-in is unenv's, or throws)
-const NEEDS: Record<string, [string, number]> = {
-	"buffer": ["buffer", 6],
-	"zlib": ["pako", 3]
+// (what a module of util/node's imports that's installed only where it's wanted, and the major version it's written for:
+// without each, the built-in is unenv's, or throws)
+const NEEDS: Record<string, [string, number][]> = {
+	"buffer": [
+		["buffer", 6]
+	],
+	"crypto": [
+		["@noble/curves", 2],
+		["@noble/hashes", 2]
+	],
+	"util": [
+		["node-inspect-extracted", 3],
+		["@pkgjs/parseargs", 0]
+	],
+	"zlib": [
+		["pako", 3]
+	]
 };
 
 // (whether what `name` needs is installed where `file`'s import of it finds it, in a version it's written for: found as
 // Node finds it, since Vite's dependency scan answers a package's import as external, with no file)
 async function hasNeeds(name: string, file: string): Promise<boolean> {
-	if (NEEDS[name] === undefined) {
-		return true;
+	for (const [needed, major] of NEEDS[name] ?? []) {
+		const manifest = fs.closest(path.dirname(file), path.join("node_modules", needed, "package.json"));
+
+		if (manifest === undefined) {
+			return false;
+		}
+
+		const { version } = JSON.parse(await fs.readFile(manifest)) as { "version": string };
+
+		if (Number.parseInt(version, 10) < major) {
+			return false;
+		}
 	}
 
-	const [needed, major] = NEEDS[name];
-	const manifest = fs.closest(path.dirname(file), path.join("node_modules", needed, "package.json"));
-
-	if (manifest === undefined) {
-		return false;
-	}
-
-	const { version } = JSON.parse(await fs.readFile(manifest)) as { "version": string };
-
-	return Number.parseInt(version, 10) >= major;
+	return true;
 }
 
 const UTIL = url.fileURLToPath(import.meta.url);
