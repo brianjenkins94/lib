@@ -34,6 +34,8 @@ const BEST: Record<string, string> = {
 	// (feross's Buffer, which unenv's is a copy of and nothing newer replaces, with Node's base64url, isUtf8 and isAscii,
 	// which unenv's throws on, and Node's other names, as unenv's has them)
 	"buffer": "@brianjenkins94/util/node/buffer",
+	// (a channel by name, as a package that reports through one takes it when it loads)
+	"diagnostics_channel": "@brianjenkins94/util/node/diagnostics_channel",
 	// (Node 24's own events, ported: npm's events is Node 11's)
 	"events": "@brianjenkins94/util/node/events",
 	// (Node 24's own posix path, ported: pathe, unenv's, answers 5 of 14 calls differently, path-browserify 3)
@@ -47,10 +49,15 @@ const BEST: Record<string, string> = {
 	// (Node's own decoder, from before it moved into C++, the Node.js organization's: unenv's is a stub unless the browser
 	// has one)
 	"string_decoder": "string_decoder",
-	// (the browser's own, with setImmediate a timer of 0, as unenv's is)
+	// (the browser's own, with setImmediate a message posted to itself, which a browser doesn't hold back as it does a
+	// nested timer of 0)
 	"timers": "@brianjenkins94/util/node/timers",
+	// (nothing in a page is a terminal)
+	"tty": "@brianjenkins94/util/node/tty",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
 	"url": "@brianjenkins94/util/node/url",
+	// (code run in the page's own realm, a new context's names given to a function around it)
+	"vm": "@brianjenkins94/util/node/vm",
 	// (Node 24's own zlib, ported onto pako, zlib's own C ported: unenv's has no Deflate or Inflate, browserify-zlib is Node 8's)
 	"zlib": "@brianjenkins94/util/node/zlib"
 };
@@ -126,7 +133,8 @@ async function builtinFile(id: string, importer: string | undefined, listed: Rea
 }
 
 // A built-in nothing in the browser has: Node's names for it, each a function that says so when it's called, or the
-// value Node's is where that's data, as fs.constants is.
+// value Node's is where that's a constant: a primitive, or its constants, as fs.constants. Another object is this
+// machine's, as https's globalAgent and module's globalPaths are, or tls's certificates, and isn't copied into a page.
 function unavailableModule(id: string): string | undefined {
 	if (!id.startsWith(UNAVAILABLE)) {
 		return undefined;
@@ -137,9 +145,10 @@ function unavailableModule(id: string): string | undefined {
 	const names = Object.keys(node).filter((key) => key !== "default");
 
 	function value(key: string): string {
-		const data = typeof node[key] === "function"
-			? undefined
-			: JSON.stringify(node[key]);
+		const constant = node[key] === null || !["object", "function"].includes(typeof node[key]) || key === "constants";
+		const data = constant
+			? JSON.stringify(node[key])
+			: undefined;
 
 		return data ?? `unavailable(${JSON.stringify(`${name}.${key}`)})`;
 	}
@@ -280,6 +289,11 @@ if (isEntry(import.meta)) {
 	assert.deepEqual(constants.constants, {
 		...(await import("node:fs")).constants
 	});
+
+	// What's this machine's isn't copied.
+	const https = await import(`data:text/javascript,${encodeURIComponent(unavailableModule(`${UNAVAILABLE}https`))}`) as { "globalAgent": unknown };
+
+	assert.equal(typeof https.globalAgent, "function");
 
 	// Nothing else is generated.
 	assert.equal(unavailableModule("node:fs"), undefined);
