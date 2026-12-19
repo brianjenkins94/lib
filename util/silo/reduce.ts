@@ -179,9 +179,10 @@ function bothReached(one: ReachedLine, other: ReachedLine): ReachedLine {
 	};
 }
 
-// What a line of a file's says: statements one list of tests reached, or what else was seen at a span.
+// What a line of a file's says: statements one list of tests reached, each where it was in the version they ran (`at`,
+// in order), or what else was seen at a span.
 function observationsIn(line: Record<string, unknown>, groups: Shared["groups"]): StableObservation[] {
-	const { file, spans, group, ...rest } = line as { "file": string; "spans"?: string[]; "group"?: string } & Partial<StableObservation>;
+	const { file, spans, group, at, ...rest } = line as { "file": string; "spans"?: string[]; "group"?: string; "at"?: string[] } & Omit<Partial<StableObservation>, "at">;
 
 	if (spans === undefined) {
 		return [
@@ -191,9 +192,12 @@ function observationsIn(line: Record<string, unknown>, groups: Shared["groups"])
 
 	const by = groups[group ?? ""];
 
-	return spans.map((span) => ({
+	return spans.map((span, index) => ({
 		"ran": true,
 		...rest,
+		...typeof at?.[index] === "string"
+			? { "at": at[index] }
+			: {},
 		"span": span,
 		"key": "bablr1",
 		"kind": "reached",
@@ -362,7 +366,7 @@ function sharedTexts(reachers: Source["reachers"], files: Map<string, Keyed>, me
 	put("measured", measured.toSorted((one, other) => measuredKey(one).localeCompare(measuredKey(other))));
 
 	for (const [file, known] of [...files].toSorted(([one], [other]) => one.localeCompare(other))) {
-		const reached = new Map<string, { "line": object; "spans": string[] }>();
+		const reached = new Map<string, { "line": object; "spans": [string, string | undefined][] }>();
 		const rest: StableObservation[] = [];
 
 		for (const each of known.values()) {
@@ -380,21 +384,38 @@ function sharedTexts(reachers: Source["reachers"], files: Map<string, Keyed>, me
 						: { "claim": each.claim },
 					...each.ran
 						? {}
-						: { "ran": false }
+						: { "ran": false },
+					...each.version === undefined || each.at === undefined
+						? {}
+						: { "version": each.version }
 				};
 				const like = reached.get(JSON.stringify(line)) ?? { "line": line, "spans": [] };
 
-				like.spans.push(each.span);
+				like.spans.push([
+					each.span,
+					each.version === undefined
+						? undefined
+						: each.at
+				]);
 				reached.set(JSON.stringify(line), like);
 			} else {
 				rest.push(each);
 			}
 		}
 
-		put(packageOf(file), [...reached].toSorted(([one], [other]) => one.localeCompare(other)).map(([, { line, spans }]) => ({
-			...line,
-			"spans": spans.toSorted()
-		})));
+		put(packageOf(file), [...reached].toSorted(([one], [other]) => one.localeCompare(other)).map(function([, { line, spans }]) {
+			const ordered = spans.toSorted(([one], [other]) => one.localeCompare(other));
+
+			return {
+				...line,
+				"spans": ordered.map(([span]) => span),
+				...ordered.some(([, at]) => at !== undefined)
+					? {
+							"at": ordered.map(([, at]) => at)
+						}
+					: {}
+			};
+		}));
 		put(packageOf(file), rest.toSorted((one, other) => spanKey(one).localeCompare(spanKey(other))).map(({ key, ...each }) => ({ "file": file, ...each })));
 	}
 
@@ -813,7 +834,13 @@ if (isEntry(import.meta)) {
 
 		for (const [file, spans] of Object.entries(files)) {
 			const run = { "id": "r", "at": at };
-			const counted = foldReached([], Object.keys(spans).map((span) => ({ "span": span, "count": 1 })), run);
+			// (each where it was in the version the run counted: its line, by its order)
+			const counted = foldReached([], Object.keys(spans).map((span, index) => ({
+				"span": span,
+				"count": 1,
+				"version": "blob of " + file,
+				"at": `${String(index + 1)}:1-${String(index + 1)}:9`
+			})), run);
 			const seen = foldValues(counted, [
 				{
 					"span": "value of " + file,
@@ -895,6 +922,13 @@ if (isEntry(import.meta)) {
 				"tags": ["string"],
 				"nullish": true
 			}
+		]);
+
+		// Each statement keeps where it was in the version its run counted, as whoever has only what's shared reads it.
+		assert.deepEqual(loadShared(root)[0].files["src/tabs.ts"].filter((each) => each.kind === "reached").map((each) => [each.span, each.version, each.at]).toSorted(([one], [other]) => one.localeCompare(other)), [
+			["one", "blob of src/tabs.ts", "1:1-1:9"],
+			["three", "blob of src/tabs.ts", "3:1-3:9"],
+			["two", "blob of src/tabs.ts", "2:1-2:9"]
 		]);
 
 		// Reduced again, nothing changes; and a machine with only what's shared reduces it to the same.

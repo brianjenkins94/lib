@@ -725,7 +725,13 @@ interface Observed {
 /** Whether a statement ran: `ever` is the runs it ran in, `tried` the runs that reported it, ran or not (a strict count:
  *  `runs` fades, and tops out near 29 at a half-life of 20, so a statement that never ran couldn't rest on more). */
 // `by` is the keys (reachKey) of the tests and ways in whose latest run in this environment reached the statement.
-export interface ReachedObservation extends Observed { "kind": "reached"; "tried"?: number; "by"?: string[] }
+// `version` is the blob id of the file as the last run that reported it counted it, and `at` where the statement was in
+// it (./carry's placer): a reader carries it to the file as it is now by a line diff, where its id alone tells it from
+// the same code elsewhere in the file only by what's before it (D-10).
+export interface ReachedObservation extends Observed { "kind": "reached"; "tried"?: number; "by"?: string[]; "version"?: string; "at"?: string }
+
+// Where a span was, in the version of its file a run counted (ReachedObservation).
+export interface Placed { "version": string; "at": string }
 
 /** What went through a value site (`a?.b`'s `a`, `a ?? b`'s `a`, a parameter, a return): strict counts of values seen,
  *  of nullish ones, and of each type tag (RUNTIME-EVIDENCE.md, the second slice). */
@@ -930,8 +936,11 @@ function mergeTags(left: Record<string, number>, right: Record<string, number>):
  * One run's coverage of a file, folded in: every statement it reports (with how often it ran — 0 for one that didn't)
  * fades and adds this run; a statement it no longer reports only fades, and is dropped once it's faded away.
  */
-export function foldReached(known: Observation[], reached: { "span": string; "count": number }[], run: { "id": string; "at": string }, halfLife = HALF_LIFE_RUNS): Observation[] {
-	return fold<ReachedObservation, { "span": string; "count": number }>("reached", known, reached, run, halfLife, (left, right) => ({ "span": left.span, "count": left.count + right.count }), (before, { count }, fade) => ({
+export function foldReached(known: Observation[], reached: ({ "span": string; "count": number } & Partial<Placed>)[], run: { "id": string; "at": string }, halfLife = HALF_LIFE_RUNS): Observation[] {
+	return fold<ReachedObservation, { "span": string; "count": number } & Partial<Placed>>("reached", known, reached, run, halfLife, (left, right) => ({ ...left, "count": left.count + right.count }), (before, { count, version, at }, fade) => ({
+		...version === undefined || at === undefined
+			? {}
+			: { "version": version, "at": at },
 		"w": (before?.w ?? 0) * fade + count,
 		"ever": (before?.ever ?? 0) + (count > 0
 			? 1
@@ -993,7 +1002,10 @@ export function fromStable(stable: StableObservation[]): Observation[] {
 				"lastAt": "",
 				...line.by === undefined
 					? {}
-					: { "by": line.by }
+					: { "by": line.by },
+				...line.version === undefined || line.at === undefined
+					? {}
+					: { "version": line.version, "at": line.at }
 			}
 		];
 	});
@@ -1075,7 +1087,7 @@ export function foldBranches(known: Observation[], branches: { "span": string; "
  *  it has reached, so a quick fix's threshold can be held to someone else's evidence too. Time isn't committed: no two
  *  runs' are the same. */
 export type StableObservation = { "span": string; "key": "bablr1"; "runs": number; "claim"?: Claim } & (
-	| { "kind": "reached"; "ran": boolean; "by"?: string[] }
+	| ({ "kind": "reached"; "ran": boolean; "by"?: string[] } & Partial<Placed>)
 	| { "kind": "value"; "tags": string[]; "nullish": boolean }
 	| { "kind": "branch"; "taken": number[] }
 	| { "kind": "purity"; "impure": (keyof PurityCounts)[]; "first"?: PurityObservation["first"]; "unseen"?: string }
@@ -1155,7 +1167,10 @@ export function stableOf(observations: Observation[]): StableObservation[] {
 						"ran": observation.ever > 0,
 						...observation.by === undefined
 							? {}
-							: { "by": observation.by }
+							: { "by": observation.by },
+						...observation.version === undefined || observation.at === undefined
+							? {}
+							: { "version": observation.version, "at": observation.at }
 					}
 				];
 

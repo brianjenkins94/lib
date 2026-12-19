@@ -1,8 +1,9 @@
 {
   "title": "silo's run ledger",
-  "why": "The .silo/ folder as every writer agrees on it, the editor, silo's command line and an MCP server alike: each file's path, whether it's shared or local, and the shape of what it holds. A run's envelope and what it observed are kept on the machine that ran it, in .silo/local/, and a commit shares a reduction of them (reduce.ts; the editor's D-50): coverage whole, the runs that say something no later one does, and times as statistics. Each person writes only their own files, so merges are by line. These modules decide a line's shape and place, and paths.ts, runs.ts and reduce.ts write it, finding the root without spawning git.",
+  "why": "The .silo/ folder as every writer agrees on it, the editor, silo's command line and an MCP server alike: each file's path, whether it's shared or local, and the shape of what it holds. A run's envelope and what it observed are kept on the machine that ran it, in .silo/local/, and a commit shares a reduction of them (reduce.ts; the editor's D-50): coverage whole, the runs that say something no later one does, and times as statistics. Each person writes only their own files, so merges are by line. These modules decide a line's shape and place, and paths.ts, runs.ts and reduce.ts write it, finding the root without spawning git. A statement a run reached keeps where it was in the version of its file the run counted, which carry.ts follows to the file as it is now by a line diff, so a reader neither parses the old version nor trusts an id that can name other code after an edit (the editor's D-10).",
   "parent": "F-2",
   "owns": [
+    "util/silo/carry.ts",
     "util/silo/evidence.ts",
     "util/silo/layout.ts",
     "util/silo/paths.ts",
