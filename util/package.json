@@ -37,6 +37,7 @@
     "playwright": "*",
     "pluralize": "*",
     "readable-stream": "*",
+    "string_decoder": "*",
     "rolldown": "*",
     "tar-stream": "*",
     "unenv": ">=2.0.0-rc.24",
@@ -117,6 +118,9 @@
       "optional": true
     },
     "readable-stream": {
+      "optional": true
+    },
+    "string_decoder": {
       "optional": true
     },
     "rolldown": {

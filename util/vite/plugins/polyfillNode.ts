@@ -47,6 +47,9 @@ const BEST: Record<string, string> = {
 	"querystring": "@brianjenkins94/util/node/querystring",
 	// (Node 18.19's own streams, the Node.js organization's port: unenv's Readable and Writable are mocks that throw)
 	"stream": "readable-stream",
+	// (Node's own decoder, from before it moved into C++, the Node.js organization's: unenv's is a stub unless the browser
+	// has one)
+	"string_decoder": "string_decoder",
 	// (Node 24's own url, ported, over the platform's URL: npm's url has 5 of its 14 exports)
 	"url": "@brianjenkins94/util/node/url",
 	// (Node 24's own zlib, ported onto pako, zlib's own C ported: unenv's has no Deflate or Inflate, browserify-zlib is Node 8's)
