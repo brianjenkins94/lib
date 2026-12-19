@@ -170,13 +170,16 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
  *
  * The `process` shim is inlined deliberately: `optimizeDeps.rolldownOptions.inject` is rejected by Vite ("Invalid key:
  * Expected never"), and injecting it by IMPORTING a module adds a dep edge that churns Vite's optimizer into a 504-loop.
- * Only `process` is covered — the only free global these deps read.
+ * `global` is inlined too, as globalThis, which a build defines it as: node-inspect-extracted's primordials read it.
  */
 export function polyfillNodeRolldown(builtins: readonly string[] = builtinModules): RolldownPlugin {
 	const listed = new Set(builtins.map(base));
-	// A minimal browser `process`, inlined (no import edge to churn the optimizer); `var` so it's a
+	// A minimal browser `process`, and `global`, inlined (no import edge to churn the optimizer); `var` so each is a
 	// harmless no-op in a module that already has one. (util/node/process's stand-in, as a build injects it)
-	const PROCESS_SHIM = `var process = globalThis.process ?? { "env": {}, "argv": [], "platform": "", "cwd": () => "/", "nextTick": (fn) => queueMicrotask(fn) };\n`;
+	const SHIMS = {
+		"global": "var global = globalThis;\n",
+		"process": `var process = globalThis.process ?? { "env": {}, "argv": [], "platform": "", "cwd": () => "/", "nextTick": (fn) => queueMicrotask(fn) };\n`
+	};
 
 	return {
 		"name": "polyfill-node-rolldown",
@@ -184,16 +187,16 @@ export function polyfillNodeRolldown(builtins: readonly string[] = builtinModule
 			return await builtinFile(id, listed, async (specifier, from) => this.resolve(specifier, from, { "skipSelf": true })) ?? null;
 		},
 		"load": (id) => unavailableModule(id) ?? null,
-		"transform": function(code, id) {
-			// Inject only where `process` is read as a free global — a property read (`process.platform`,
-			// `process["env"]`), in a module that doesn't declare a `process` of its own. Merely containing the word isn't
-			// enough: turndown (via just-bash) has `function process(node)`, and a `var process` on top of that is a
-			// redeclaration that fails the whole dependency bundle.
-			if (!(/(?<![\w.$])process\s*[.[]/u).test(code) || (/\b(?:function|var|let|const|class)\s+process\b/u).test(code)) {
-				return null;
-			}
+		"transform": function(code) {
+			// Inject each only where it's read as a free global — a property read (`process.platform`, `global[name]`), in a
+			// module that doesn't declare one of its own. Merely containing the word isn't enough: turndown (via just-bash) has
+			// `function process(node)`, and a `var process` on top of that is a redeclaration that fails the whole dependency
+			// bundle.
+			const shims = Object.entries(SHIMS).filter(([name]) => new RegExp(`(?<![\\w.$])${name}\\s*[.[]`, "u").test(code) && !new RegExp(`\\b(?:function|var|let|const|class)\\s+${name}\\b`, "u").test(code));
 
-			return { "code": PROCESS_SHIM + code, "map": null };
+			return shims.length > 0
+				? { "code": shims.map(([, shim]) => shim).join("") + code, "map": null }
+				: null;
 		}
 	};
 }
