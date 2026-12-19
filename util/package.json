@@ -18,6 +18,7 @@
     "@opensearch-project/opensearch": "*",
     "ajv": "^8",
     "assert": "*",
+    "buffer": "*",
     "cmd-ts": "*",
     "ejs": "*",
     "esbuild": "*",
@@ -34,6 +35,7 @@
     "object-scan": "*",
     "pako": "*",
     "papaparse": "*",
+    "punycode": "*",
     "playwright": "*",
     "pluralize": "*",
     "readable-stream": "*",
@@ -61,6 +63,9 @@
       "optional": true
     },
     "assert": {
+      "optional": true
+    },
+    "buffer": {
       "optional": true
     },
     "cmd-ts": {
@@ -109,6 +114,9 @@
       "optional": true
     },
     "papaparse": {
+      "optional": true
+    },
+    "punycode": {
       "optional": true
     },
     "playwright": {

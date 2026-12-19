@@ -39,10 +39,15 @@ function unenvFile(id: string, importer: string | undefined, builtins: ReadonlyS
 const BEST: Record<string, string> = {
 	// (Node's own assert: unenv's fails without saying what differs, and compares deeply by JSON)
 	"assert": "assert",
+	// (feross's Buffer, which unenv's is a copy of and nothing newer replaces, with Node's base64url, isUtf8 and isAscii,
+	// which unenv's throws on, and Node's other names, as unenv's has them)
+	"buffer": "@brianjenkins94/util/node/buffer",
 	// (Node 24's own events, ported: npm's events is Node 11's)
 	"events": "@brianjenkins94/util/node/events",
 	// (Node 24's own posix path, ported: pathe, unenv's, answers 5 of 14 calls differently, path-browserify 3)
 	"path": "@brianjenkins94/util/node/path",
+	// (npm's, which unenv's is a copy of, and Node's own is a copy of an older one)
+	"punycode": "punycode",
 	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
 	"querystring": "@brianjenkins94/util/node/querystring",
 	// (Node 18.19's own streams, the Node.js organization's port: unenv's Readable and Writable are mocks that throw)
@@ -59,6 +64,7 @@ const BEST: Record<string, string> = {
 // (what a port imports that's installed only where it's wanted, and the major version it's written for: without it, the
 // built-in stays unenv's)
 const NEEDS: Record<string, [string, number]> = {
+	"buffer": ["buffer", 6],
 	"zlib": ["pako", 3]
 };
 
@@ -84,6 +90,14 @@ const UTIL = url.fileURLToPath(import.meta.url);
 
 /** unenv's globals, as rolldown's `transform.inject` takes them. */
 const GLOBALS = env.inject as Record<string, string | [string, string]>;
+
+// The built-in each injected global's module is, by its file: a global is imported from unenv's file itself, so it's the
+// same module a built-in's import is only if that file resolves as the built-in does.
+const INJECTED_FROM = new Map(Object.values(GLOBALS).filter((global) => Array.isArray(global)).map(function([file]) {
+	const name = Object.keys(env.alias).find((key) => key.startsWith("node:") && env.alias[key] === file);
+
+	return [file, name?.replace(/^node:/u, "")];
+}));
 
 const INJECTED = {
 	"rolldownOptions": {
@@ -140,13 +154,18 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 			// (a worker is bundled apart, and Vite runs no worker plugin's `config`: its globals are set here too)
 			"config": () => ({
 				"build": INJECTED,
-				"worker": INJECTED
+				"worker": INJECTED,
+				// (the dev server serves a module from disk as it is, so a port that imports a CommonJS package, as buffer imports
+				// feross's, is pre-bundled, where it's made a module)
+				"optimizeDeps": {
+					"include": [...listed].map((name) => BEST[name]).filter((best) => best?.startsWith("@brianjenkins94/util/") === true)
+				}
 			}),
 			"resolveId": async function(id: string, importer: string | undefined) {
-				const name = id.replace(/^node:/u, "");
+				const name = INJECTED_FROM.get(id) ?? id.replace(/^node:/u, "");
 				const best = BEST[name];
 
-				if (best !== undefined && (listed.has(base(id)) || isUnenv(importer))) {
+				if (best !== undefined && (listed.has(base(name)) || isUnenv(importer))) {
 					const resolved = await this.resolve(best, UTIL, { "skipSelf": true });
 
 					// (what the port needs is looked up where the port is, as its own import will be)
