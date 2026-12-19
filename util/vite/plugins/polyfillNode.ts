@@ -1,4 +1,3 @@
-import type { Plugin as EsbuildPlugin } from "esbuild";
 import type { Plugin as RolldownPlugin } from "rolldown";
 import type { PluginOption } from "vite";
 import { builtinModules } from "node:module";
@@ -46,8 +45,6 @@ const BEST: Record<string, string> = {
 	"events": "@brianjenkins94/util/node/events",
 	// (Node 24's own posix path, ported: pathe, unenv's, answers 5 of 14 calls differently, path-browserify 3)
 	"path": "@brianjenkins94/util/node/path",
-	// (npm's, which unenv's is a copy of, and Node's own is a copy of an older one)
-	"punycode": "punycode",
 	// (Node 24's own querystring, ported: querystring-es3 is from 2014)
 	"querystring": "@brianjenkins94/util/node/querystring",
 	// (Node 18.19's own streams, the Node.js organization's port: unenv's Readable and Writable are mocks that throw)
@@ -98,6 +95,23 @@ const INJECTED_FROM = new Map(Object.values(GLOBALS).filter((global) => Array.is
 
 	return [file, name?.replace(/^node:/u, "")];
 }));
+
+// The module built-in `id` is from `importer`: its best, where that's installed with what it needs, else unenv's.
+async function builtinFile(id: string, importer: string | undefined, listed: ReadonlySet<string>, resolve: (id: string, importer: string) => Promise<{ "id": string } | null>): Promise<string | undefined> {
+	const name = INJECTED_FROM.get(id) ?? id.replace(/^node:/u, "");
+	const best = BEST[name];
+
+	if (best !== undefined && (listed.has(base(name)) || isUnenv(importer))) {
+		const resolved = await resolve(best, UTIL);
+
+		// (what the port needs is looked up where the port is, as its own import will be)
+		if (resolved !== null && await hasNeeds(name, async (needed) => resolve(needed, resolved.id))) {
+			return resolved.id;
+		}
+	}
+
+	return unenvFile(id, importer, listed);
+}
 
 const INJECTED = {
 	"rolldownOptions": {
@@ -162,72 +176,16 @@ export function polyfillNode(builtins: readonly string[] = builtinModules): Plug
 				}
 			}),
 			"resolveId": async function(id: string, importer: string | undefined) {
-				const name = INJECTED_FROM.get(id) ?? id.replace(/^node:/u, "");
-				const best = BEST[name];
-
-				if (best !== undefined && (listed.has(base(name)) || isUnenv(importer))) {
-					const resolved = await this.resolve(best, UTIL, { "skipSelf": true });
-
-					// (what the port needs is looked up where the port is, as its own import will be)
-					if (resolved !== null && await hasNeeds(name, async (needed) => this.resolve(needed, resolved.id, { "skipSelf": true }))) {
-						return resolved;
-					}
-				}
-
-				return unenvFile(id, importer, listed);
+				return builtinFile(id, importer, listed, async (specifier, from) => this.resolve(specifier, from, { "skipSelf": true }));
 			}
 		} as PluginOption
 	];
 }
 
-/** A module of unenv's globals, as esbuild's `inject` takes them (a file whose exports are the globals). */
-const NODE_GLOBALS = url.fileURLToPath(new URL("./nodeGlobals.ts", import.meta.url));
-
 /**
- * The esbuild counterpart of {@link polyfillNode}, for `optimizeDeps.esbuildOptions.plugins`: Vite's dep optimizer
- * pre-bundled with esbuild (before Vite 8) and BYPASSES the Vite plugin pipeline, so a dependency pulled into it (a
- * client import of fido) never sees `polyfillNode` and its `node:*` imports blow up in the browser. Same resolution;
- * the globals injected from a module of them (nodeGlobals.ts).
- */
-export function polyfillNodeEsbuild(builtins: readonly string[] = builtinModules): EsbuildPlugin {
-	const listed = new Set(builtins.map(base));
-	// esbuild filters run on Go's RE2 (no `u` flag); builtin names are `[a-z_/]` so no escaping needed.
-	// eslint-disable-next-line require-unicode-regexp -- esbuild runs this filter on Go's RE2, which has no `u` flag.
-	const filter = new RegExp(`^(?:node:)?(?:${builtinModules.join("|")})(?:/.*)?$`);
-
-	return {
-		"name": "polyfill-node-esbuild",
-		"setup": function(build) {
-			// A pre-bundled dep's `import.meta.url` is its .vite/deps chunk URL, not the app's;
-			// point it at the page instead (mirrors the render pipeline). Node-path helpers that
-			// consume it still guard for a non-file: URL (see util/env.ts). Existing defines win.
-			build.initialOptions.define = { "import.meta.url": "location.href", ...build.initialOptions.define };
-			// Vite runs these esbuildOptions in BOTH the dep-scan pass (write:false — which marks
-			// resolved paths external, and an *injected* file may not be external) and the optimize
-			// pass (write:true). Inject only in the optimize pass; during scan it would error out
-			// ("injected path cannot be marked as external") and abort dependency discovery.
-			if (build.initialOptions.write !== false) {
-				build.initialOptions.inject = [
-					...build.initialOptions.inject ?? [],
-					NODE_GLOBALS
-				];
-			}
-
-			build.onResolve({ "filter": filter }, (args) => {
-				const file = unenvFile(args.path, args.importer, listed);
-
-				return file === undefined
-					? undefined
-					: { "path": file };
-			});
-		}
-	};
-}
-
-/**
- * The Rolldown counterpart of {@link polyfillNodeEsbuild}, for `optimizeDeps.rolldownOptions.plugins`: Vite 8's dep
+ * The dep optimizer's counterpart of {@link polyfillNode}, for `optimizeDeps.rolldownOptions.plugins`: Vite 8's dep
  * optimizer pre-bundles with ROLLDOWN (it stubs esbuild plugins and throws "Not implemented" the instant one touches the
- * esbuild `build` object), so this gives it the same resolution through `resolveId` — and `process`, read as a free
+ * esbuild `build` object), so this gives it the same resolution, the map's first, through `resolveId` — and `process`, read as a free
  * global at module load by node-leaning deps (fido → `process.platform`), as a minimal INLINE shim.
  *
  * The `process` shim is inlined deliberately: `optimizeDeps.rolldownOptions.inject` is rejected by Vite ("Invalid key:
@@ -242,7 +200,9 @@ export function polyfillNodeRolldown(builtins: readonly string[] = builtinModule
 
 	return {
 		"name": "polyfill-node-rolldown",
-		"resolveId": (id, importer) => unenvFile(id, importer, listed) ?? null,
+		"resolveId": async function(id, importer) {
+			return await builtinFile(id, importer, listed, async (specifier, from) => this.resolve(specifier, from, { "skipSelf": true })) ?? null;
+		},
 		"transform": function(code, id) {
 			// Skip unenv's own; inject only where `process` is read as a free global — a property read (`process.platform`,
 			// `process["env"]`), in a module that doesn't declare a `process` of its own. Merely containing the word isn't

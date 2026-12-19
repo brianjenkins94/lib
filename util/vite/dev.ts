@@ -12,10 +12,10 @@ import * as url from "node:url";
 import * as fs from "@brianjenkins94/util/fs";
 import { log } from "@brianjenkins94/util/logger";
 import { jsxToString } from "jsx-async-runtime";
-import { createServer as createViteServer, mergeConfig, version as viteVersion } from "vite";
+import { createServer as createViteServer, mergeConfig } from "vite";
 
 import { defaults } from "./defaults";
-import { polyfillNodeEsbuild, polyfillNodeRolldown } from "./plugins/polyfillNode";
+import { polyfillNodeRolldown } from "./plugins/polyfillNode";
 
 /**
  * Serialize a jsx-async-runtime node to HTML WITHOUT entity-escaping the content of `<style>`/`<script>` —
@@ -104,23 +104,13 @@ export function getViteDevServer(root: string, plugins: Plugin[] = []): Promise<
 				"hmr": { "port": hmrPort, "clientPort": hmrPort }
 			},
 			"esbuild": { "jsx": "automatic", "jsxImportSource": "jsx-async-runtime" },
-			// Vite 8 pre-bundles deps with Rolldown (it stubs esbuild plugins → "Not implemented"); earlier
-			// Vite uses esbuild. Wire the polyfill to whichever optimizer this Vite runs.
-			"optimizeDeps": Number(viteVersion.split(".")[0]) >= 8
-				? {
-						"rolldownOptions": {
-							"plugins": [
-								polyfillNodeRolldown(["fs", "path", "url", "util"])
-							]
-						}
-					}
-				: {
-						"esbuildOptions": {
-							"plugins": [
-								polyfillNodeEsbuild(["fs", "path", "url", "util"])
-							]
-						}
-					},
+			"optimizeDeps": {
+				"rolldownOptions": {
+					"plugins": [
+						polyfillNodeRolldown(["fs", "path", "url", "util"])
+					]
+				}
+			},
 			"publicDir": false
 		}));
 	}());
