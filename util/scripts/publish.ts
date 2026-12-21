@@ -203,7 +203,7 @@ if (isEntry(import.meta)) {
 				path.join(workspace, "**", "*.ts").replace(/\\/gu, "/"),
 				...peers === undefined
 					? []
-					: Object.keys(JSON.parse(fs.readFileSync(path.join(__root, workspace, "package.json")))["dependencies"] ?? {}).flatMap((name) => {
+					: Object.keys(JSON.parse(fs.readFileSync(path.join(__root, workspace, "package.json")))["dependencies"] ?? {}).filter((name) => !peers(name)).flatMap((name) => {
 							const sibling = path.relative(__root, fs.realpathSync(path.join(__root, workspace, "node_modules", name))).replace(/\\/gu, "/");
 
 							return sibling.includes("node_modules")
@@ -396,10 +396,15 @@ if (isEntry(import.meta)) {
 		}
 
 		// A package that names a Custom Elements Manifest is a component, for a page anywhere: it's bundled, everything it
-		// imports but its declared peers in one file, and depends on nothing — so it can import unpublished siblings by
-		// name in the repository, where they're its dependencies, and still install alone.
-		const peers = typeof packageJson["customElements"] === "string" && !Array.isArray(packageJson["files"])
-			? (specifier: string) => specifier.startsWith("node:") || builtinModules.includes(specifier) || packageJson["peerDependencies"]?.[packageName(specifier)] !== undefined
+		// imports but its declared peers in one file — so it can import unpublished siblings by name in the repository,
+		// where they're its dependencies, and still install alone. A sibling that's a component too is the exception: it's
+		// published on its own, so it stays a dependency, on its tarball, and a page that has both has one of it.
+		const isComponent = typeof packageJson["customElements"] === "string" && !Array.isArray(packageJson["files"]);
+		const components = isComponent
+			? Object.entries<string>(packageJson["dependencies"] ?? {}).filter(([, spec]) => spec.startsWith("file:") && typeof JSON.parse(fs.readFileSync(path.join(workspace, spec.slice("file:".length), "package.json")))["customElements"] === "string").map(([name]) => name)
+			: [];
+		const peers = isComponent
+			? (specifier: string) => specifier.startsWith("node:") || builtinModules.includes(specifier) || packageJson["peerDependencies"]?.[packageName(specifier)] !== undefined || components.includes(packageName(specifier))
 			: undefined;
 
 	// In CI only the release workspaces publish — each onto its own GitHub release series (see release.ts).
@@ -626,7 +631,7 @@ if (isEntry(import.meta)) {
 				.filter((id) => /^[\w@]/u.test(id) && !id.startsWith("node:") && !builtinModules.includes(id) && id !== selfName && !id.startsWith(selfName + "/"))
 				.map(packageName))
 		]
-			.filter((name) => publishable["peerDependencies"]?.[name] === undefined)
+			.filter((name) => publishable["peerDependencies"]?.[name] === undefined && !components.includes(name))
 			.sort();
 
 	// Drop `scripts` from the published archive — they're build/dev tooling, and a lifecycle
@@ -652,7 +657,11 @@ if (isEntry(import.meta)) {
 						"name": scopeName(packageJson["name"]),
 						...peers === undefined
 							? {}
-							: { "dependencies": undefined },
+							: {
+									"dependencies": components.length > 0
+										? Object.fromEntries(components.map((name) => [name, publishable["dependencies"][name]]))
+										: undefined
+								},
 						"exports": Object.fromEntries(Object.keys(files).filter((key) => key !== "package.json" && !key.endsWith(".d.ts")).flatMap((key) => {
 				// Data (a manifest) is exported at its own path, as tools and imports name it.
 							if (!/\.[cm]?js$/u.test(key)) {
