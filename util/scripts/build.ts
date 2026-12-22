@@ -1,7 +1,9 @@
+import * as path from "node:path";
 import { mapAsync } from "@brianjenkins94/util/array";
 import { isEntry } from "@brianjenkins94/util/env";
 import { exec } from "@brianjenkins94/util/exec";
 import * as fs from "@brianjenkins94/util/fs";
+import { COMPONENTS, hasComponentPage } from "@brianjenkins94/util/vite/plugins/componentPages";
 
 /**
  * Build every git-tracked workspace by running its own `build` script, in dependency waves:
@@ -9,7 +11,8 @@ import * as fs from "@brianjenkins94/util/fs";
  * build time) build to completion first, then `packages/`, then everything else. Private workspaces build too:
  * `private` means "not published to the registry" (util-publish honours
  * it), NOT "not built" — a private, deployable app (e.g. a Pages workbench) still needs building.
- * Returns a `{ workspace: exitCode }` map.
+ * Then the components' pages are built into `docs/components/`, last, as a package's own build may empty `docs/`.
+ * Returns a `{ workspace: exitCode }` map, with `components` in it if their pages failed.
  */
 export async function build(workspaces?: string[]) {
 	workspaces ??= (await fs.findWorkspaces()).map((workspace) => workspace.dir);
@@ -43,13 +46,31 @@ export async function build(workspaces?: string[]) {
 	const packageResults = await mapAsync(packages, buildOne);
 	const restResults = await mapAsync(rest, buildOne);
 
-	return Object.fromEntries([
+	const results = Object.fromEntries([
 		...componentResults,
 		...packageResults,
 		...restResults
 	]);
+
+	if (components.length > 0 && hasComponentPage(COMPONENTS)) {
+		try {
+			// (only here, as it takes Vite, which a repository without components needn't have)
+			const { buildComponentPages } = await import("@brianjenkins94/util/scripts/pages");
+
+			await buildComponentPages(process.cwd(), path.resolve("docs"));
+		} catch (error) {
+			console.error("❌ the components' pages failed to build:", error);
+			results[COMPONENTS] = 1;
+		}
+	}
+
+	return results;
 }
 
 if (isEntry(import.meta)) {
-	await build();
+	const results = await build();
+
+	if (Object.values(results).some((exitCode) => exitCode !== 0)) {
+		process.exitCode = 1;
+	}
 }

@@ -12,6 +12,7 @@ import { pascalCaseToKebabCase } from "@brianjenkins94/util/text";
 import { externalSpecifiers, packageName } from "@brianjenkins94/util/vite/external";
 import * as vite from "vite";
 import { build } from "./build";
+import { COMPONENTS, componentsIn } from "@brianjenkins94/util/vite/plugins/componentPages";
 import { buildPage, collectFiles, hasPage, packFiles, pagePath, stagePage, tarballDependencies, unpackFiles, writeFiles } from "./pages";
 import { decide, gh, latestPublished, syncRelease, tagPrefix } from "./release";
 
@@ -341,6 +342,11 @@ if (isEntry(import.meta)) {
 		pagePath(workspace, repo)
 	]));
 
+	// The components' pages, and the one to look through them on, are there already: the build made them.
+	const componentPages = new Set(hasPage(path.join(__root, COMPONENTS))
+		? componentsIn(path.join(__root, COMPONENTS)).map((name) => COMPONENTS + "/" + name)
+		: []);
+
 	for (const [workspace, page] of pagePaths) {
 		const other = [...pagePaths].find(([candidate, at]) => candidate !== workspace && at === page);
 
@@ -451,7 +457,10 @@ if (isEntry(import.meta)) {
 			// The built site less what this run puts beside it: tarballs, the other packages' pages, its own prerelease.
 			const site = path.resolve(__root, workspace, directory) === distDirectory;
 			const beside = (key: string) => key.endsWith(".tgz") || (site && (key.startsWith("prerelease/") || [
-				...pagePaths.values()
+				...pagePaths.values(),
+				...(componentPages.size > 0
+					? [COMPONENTS]
+					: [])
 			].some((page) => page !== "" && key.startsWith(page + "/"))));
 
 			files = Object.fromEntries(Object.entries(await collectFiles(path.join(__root, workspace, directory).replace(/\\/gu, "/"))).filter(([key]) => !beside(key)));
@@ -747,13 +756,16 @@ if (isEntry(import.meta)) {
 		const version = release?.version ?? packageJson["version"] ?? "0.0.0";
 
 		// Its page: the site it ships, for a package that ships one, else what Vite builds from it.
+		const site = path.join(distDirectory, pagePaths.get(workspace) ?? "");
 		let page: Record<string, Buffer> | undefined;
 
 		if (pagePaths.has(workspace)) {
 			try {
 				page = typeof directory === "string"
 					? { ...files }
-					: await buildPage(path.join(__root, workspace), span);
+					: componentPages.has(workspace)
+						? await collectFiles(site)
+						: await buildPage(path.join(__root, workspace), span);
 			} catch (error) {
 				console.error(`❌ page build failed for ${workspace}:`, error);
 				buildFailures.push(workspace);
@@ -762,8 +774,7 @@ if (isEntry(import.meta)) {
 			}
 		}
 
-		const site = path.join(distDirectory, pagePaths.get(workspace) ?? "");
-		const inPlace = typeof directory === "string" && path.resolve(__root, workspace, directory) === path.resolve(site);
+		const inPlace = componentPages.has(workspace) || (typeof directory === "string" && path.resolve(__root, workspace, directory) === path.resolve(site));
 
 		files["package.json"] = Buffer.from(buildPackageJson(version));
 

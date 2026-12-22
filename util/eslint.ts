@@ -33,7 +33,7 @@ const errors = {
 			"modifiers": ["destructured"],
 			"format": null
 		},
-		{ "selector": "objectLiteralProperty", "format": null },
+		{ "selector": ["objectLiteralProperty", "objectLiteralMethod"], "format": null },
 		{
 			"selector": ["classProperty", "parameter"],
 			"format": ["camelCase", "PascalCase"],

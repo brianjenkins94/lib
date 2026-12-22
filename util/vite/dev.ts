@@ -11,10 +11,10 @@ import * as path from "node:path";
 import * as url from "node:url";
 import * as fs from "@brianjenkins94/util/fs";
 import { log } from "@brianjenkins94/util/logger";
-import { jsxToString } from "jsx-async-runtime";
 import { createServer as createViteServer, mergeConfig } from "vite";
 
 import { defaults } from "./defaults";
+import { componentPages } from "./plugins/componentPages";
 import { polyfillNodeRolldown } from "./plugins/polyfillNode";
 
 /**
@@ -25,6 +25,9 @@ import { polyfillNodeRolldown } from "./plugins/polyfillNode";
  */
 export async function jsxToHtml(node) {
 	const isRawText = node !== null && typeof node === "object" && !("html" in node) && (node.tag === "style" || node.tag === "script");
+
+	// (only here, as a repository that renders no view hasn't it)
+	const { jsxToString } = await import("jsx-async-runtime");
 
 	return jsxToString.call(isRawText
 		? { "jsxEscapeHTML": false }
@@ -80,14 +83,17 @@ async function firstFreePort(start: number): Promise<number> {
 	return start;
 }
 
-export function getViteDevServer(root: string, plugins: Plugin[] = []): Promise<ViteDevServer> {
+export function getViteDevServer(root: string, plugins: Plugin[] = [], { server, watch = true }: { "server"?: http.Server; "watch"?: boolean } = {}): Promise<ViteDevServer> {
 	// Start from the shared repo defaults (esnext, logLevel, worker format, …) so the
 	// dev server matches the build configs instead of re-specifying its own base. `plugins` (empty by
 	// default) lets a consumer inject transforms on the FIRST call that creates the singleton — e.g. util/mcp
 	// injects the capability-gating builtin-rewrite for tool modules. A no-op in production (no dev server).
 	shared[SERVER] ??= (async function() {
 		// HMR on its own free port so a stale holder of the default (24678) can't silently break hot reload.
-		const hmrPort = await firstFreePort(24678);
+		// Or on its caller's own server, which needs no second port.
+		const hmrPort = server === undefined
+			? await firstFreePort(24678)
+			: undefined;
 
 		return createViteServer(mergeConfig(defaults, {
 			"root": root,
@@ -101,7 +107,12 @@ export function getViteDevServer(root: string, plugins: Plugin[] = []): Promise<
 			"server": {
 				"middlewareMode": true,
 				"allowedHosts": true,
-				"hmr": { "port": hmrPort, "clientPort": hmrPort }
+				"hmr": server === undefined
+					? { "port": hmrPort, "clientPort": hmrPort }
+					: { "server": server },
+				...(watch
+					? {}
+					: { "watch": null })
 			},
 			"esbuild": { "jsx": "automatic", "jsxImportSource": "jsx-async-runtime" },
 			"optimizeDeps": {
@@ -160,20 +171,32 @@ export interface DevServer {
 
 /**
  * Serve `appRoot` (its HTML pages and what they load) with the shared Vite dev server on `port` (0: any free port).
- * Resolves once it's listening, with where and how to stop it — so a script or a test can own the server.
+ * Resolves once it's listening, with where and how to stop it — so a script or a test can own the server. It says where
+ * `page` is, the one to open first. A test, whose files don't change, needn't `watch` them.
  */
-export async function serve(appRoot: string, port = 5173): Promise<DevServer> {
-	const vite = await getViteDevServer(appRoot);
-	const server = http.createServer((req, res) => {
+export async function serve(appRoot: string, port = 5173, { page = "", watch = true } = {}): Promise<DevServer> {
+	const server = http.createServer();
+	const vite = await getViteDevServer(appRoot, [componentPages()], { "server": server, "watch": watch });
+
+	server.on("request", (req, res) => {
 		vite.middlewares(req, res, async () => {
 			try {
 				const [urlPath] = (req.url ?? "/").split("?");
-				let file = urlPath === "/"
-					? "index.html"
-					: urlPath.slice(1);
+				let file = urlPath.slice(1);
+
+				if (file === "" || file.endsWith("/")) {
+					file += "index.html";
+				}
 
 				if (!file.endsWith(".html") || !fs.existsSync(path.join(appRoot, file))) {
 					file = "index.html";
+				}
+
+				if (!fs.existsSync(path.join(appRoot, file))) {
+					res.statusCode = 404;
+					res.end();
+
+					return;
 				}
 
 				const html = await vite.transformIndexHtml(req.url ?? "/", await fs.readFile(path.join(appRoot, file)));
@@ -198,7 +221,7 @@ export async function serve(appRoot: string, port = 5173): Promise<DevServer> {
 	const bound = (server.address() as net.AddressInfo).port;
 	const url = `http://localhost:${bound}/`;
 
-	log.info(`${path.basename(appRoot)} → ${url}`);
+	log.info(`${path.basename(appRoot)} → ${url}${page}`);
 
 	return {
 		"url": url,

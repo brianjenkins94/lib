@@ -8,6 +8,7 @@ import { isEntry } from "@brianjenkins94/util/env";
 import { find } from "@brianjenkins94/util/find";
 import * as fs from "@brianjenkins94/util/fs";
 import { log } from "@brianjenkins94/util/logger";
+import { componentPages, COMPONENTS, componentsIn, hasComponentPage } from "@brianjenkins94/util/vite/plugins/componentPages";
 import tarStream from "tar-stream";
 import * as vite from "vite";
 
@@ -45,7 +46,7 @@ function viteConfigOf(root: string) {
 }
 
 export function hasPage(root: string) {
-	return fs.existsSync(path.join(root, "index.html")) || viteConfigOf(root) !== undefined;
+	return fs.existsSync(path.join(root, "index.html")) || viteConfigOf(root) !== undefined || hasComponentPage(root);
 }
 
 function isHidden(entry: string) {
@@ -79,6 +80,7 @@ export async function buildPage(root: string, parent: Logger = log) {
 			"base": "./",
 			"configFile": false,
 			"logLevel": "warn",
+			"plugins": [componentPages()],
 			"build": { "outDir": directory, "emptyOutDir": true }
 		});
 	} else {
@@ -100,6 +102,20 @@ export async function buildPage(root: string, parent: Logger = log) {
 			await fs.rm(directory, { "recursive": true, "force": true });
 		}
 	}
+}
+
+// Each component's page, and the one to look through them on, where they're published on the site.
+export async function buildComponentPages(root: string, site: string, parent: Logger = log) {
+	const folder = path.join(root, COMPONENTS);
+
+	await mapAsync(["", ...componentsIn(folder)], async function(name) {
+		const files = await buildPage(path.join(folder, name), parent);
+		const directory = path.join(site, COMPONENTS, name);
+
+		// (the last build's, named by their content)
+		await fs.rm(path.join(directory, "assets"), { "recursive": true, "force": true });
+		await writeFiles(directory, files);
+	}, { "concurrency": 4 });
 }
 
 export async function packFiles(files: Record<string, Buffer>, prefix = "") {
@@ -212,6 +228,57 @@ if (isEntry(import.meta)) {
 		assert.ok(Object.keys(built).some((name) => name.startsWith("assets/") && name.endsWith(".js")));
 		assert.ok(hasPage(library));
 		assert.equal(await buildPage(library), undefined);
+
+		// A component with examples and no index.html has a page too, made from them.
+		const components = path.join(directory, "components");
+		const component = path.join(components, "status-line");
+
+		await writeFiles(component, {
+			"package.json": Buffer.from("{}"),
+			"custom-elements.json": Buffer.from(JSON.stringify({ "modules": [{ "declarations": [{ "tagName": "status-line", "description": "How it went." }] }] })),
+			"src/examples.ts": Buffer.from("export const examples = { \"It failed\": () => document.createElement(\"status-line\") };")
+		});
+
+		const shown = await buildPage(component);
+
+		assert.ok(hasPage(component));
+		assert.ok(shown["index.html"].toString().includes("./assets/"));
+		assert.ok(Object.values(shown).some((contents) => contents.includes("It failed")));
+		assert.ok(!fs.existsSync(path.join(component, "index.html")));
+
+		// So has the folder it's in, naming each that has one. (Web Awesome is the repository's own.)
+		await writeFiles(path.join(components, "node_modules/@awesome.me/webawesome"), {
+			"package.json": Buffer.from("{}"),
+			...Object.fromEntries(["styles/webawesome.css", ...["button", "details", "split-panel", "switch"].map((name) => `components/${name}/${name}.js`)].map((file) => ["dist/" + file, Buffer.from("")]))
+		});
+		await writeFiles(path.join(components, "shared"), { "package.json": Buffer.from("{}") });
+
+		await writeFiles(path.join(components, "patterns"), { "app/comments.html": Buffer.from("<!-- 1. Someone else's -->\n<p>Kept to refer to</p>\n") });
+
+		const docs = path.join(directory, "docs");
+
+		await buildComponentPages(directory, docs);
+
+		const listed = await collectFiles(path.join(docs, "components"));
+
+		assert.ok(listed["index.html"] !== undefined && listed["status-line/index.html"] !== undefined);
+		assert.ok(hasPage(components));
+		assert.ok(Object.values(listed).some((contents) => contents.includes("How it went.") && contents.includes("\"status-line\"") && !contents.includes("\"shared\"")));
+
+		// Patterns are listed and shown as they're worked beside, and are in nothing that's built.
+		assert.ok(Object.entries(listed).every(([file, contents]) => !file.includes("patterns") && !contents.includes("patterns/app") && !contents.includes("Kept to refer to")));
+
+		const { serve } = await import("@brianjenkins94/util/vite/dev");
+		const server = await serve(directory, 0, { "watch": false });
+
+		try {
+			const pageAt = async (address: string) => (await fetch(server.url + address)).text();
+
+			assert.ok((await pageAt("components/patterns/app/comments/index.html")).includes("aria-label=\"Someone else's\""));
+			assert.equal((await fetch(server.url + "components/patterns/app/missing/index.html")).status, 404);
+		} finally {
+			await server.close();
+		}
 
 		const site = path.join(directory, "site");
 		const main = {

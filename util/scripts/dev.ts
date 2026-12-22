@@ -1,5 +1,8 @@
+import * as path from "node:path";
 import { isEntry } from "@brianjenkins94/util/env";
+import * as fs from "@brianjenkins94/util/fs";
 import { serve } from "@brianjenkins94/util/vite/dev";
+import { COMPONENTS, hasComponentPage } from "@brianjenkins94/util/vite/plugins/componentPages";
 
 /**
  * The `util-dev` bin. Run from a package directory (`"dev": "util-dev"`) to serve
@@ -24,6 +27,28 @@ export function devPort(argv: readonly string[] = process.argv.slice(2), env: No
 		: 5173;
 }
 
+// What to serve from a folder, and its page there. A repository's components are served from its root, wherever in them it's
+// run, so each page is at the address it's published at.
+export function devTarget(cwd: string): { "root": string; "page": string } {
+	const hasPage = fs.existsSync(path.join(cwd, "index.html")) || hasComponentPage(cwd);
+	const folder = [cwd, path.dirname(cwd)].find((candidate) => path.basename(candidate) === COMPONENTS);
+
+	if (folder !== undefined && hasPage) {
+		const root = path.dirname(folder);
+
+		return { "root": root, "page": path.relative(root, cwd).replaceAll("\\", "/") + "/index.html" };
+	}
+
+	return {
+		"root": cwd,
+		"page": !hasPage && hasComponentPage(path.join(cwd, COMPONENTS))
+			? COMPONENTS + "/index.html"
+			: ""
+	};
+}
+
 if (isEntry(import.meta)) {
-	await serve(process.cwd(), devPort());
+	const { root, page } = devTarget(process.cwd());
+
+	await serve(root, devPort(), { "page": page });
 }

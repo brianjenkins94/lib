@@ -1,6 +1,6 @@
 {
   "title": "Workspace build",
-  "why": "util-build runs every workspace's build script, components/ first, then packages/, then the rest, in parallel within each wave, and prints a failed build's output, so a broken build doesn't pass CI green.",
+  "why": "util-build runs every workspace's build script, components/ first, then packages/, then the rest, in parallel within each wave, and prints a failed build's output, so a broken build doesn't pass CI green. The components' pages are built last, into docs/components/ (F-15), as a package's own build may empty docs/. It exits non-zero when any of them fails.",
   "parent": "F-2",
   "owns": [
     "util/scripts/build.ts"
