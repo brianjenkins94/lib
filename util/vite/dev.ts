@@ -83,6 +83,8 @@ async function firstFreePort(start: number): Promise<number> {
 	return start;
 }
 
+const ownCache = (root: string) => path.join(root, "node_modules/.vite", String(process.pid));
+
 export function getViteDevServer(root: string, plugins: Plugin[] = [], { server, watch = true }: { "server"?: http.Server; "watch"?: boolean } = {}): Promise<ViteDevServer> {
 	// Start from the shared repo defaults (esnext, logLevel, worker format, …) so the
 	// dev server matches the build configs instead of re-specifying its own base. `plugins` (empty by
@@ -98,6 +100,11 @@ export function getViteDevServer(root: string, plugins: Plugin[] = [], { server,
 		return createViteServer(mergeConfig(defaults, {
 			"root": root,
 			"appType": "custom",
+			// One that doesn't watch is a test's, and tests run at once: servers that share a cache each write it over while
+			// another's page loads from it, and that page is left empty, or reloads halfway (504, Outdated Optimize Dep).
+			...(watch
+				? {}
+				: { "cacheDir": ownCache(root) }),
 			"plugins": plugins,
 			// allowedHosts: this dev server is often mounted on an app reached through a
 			// tunnel/proxy (e.g. a *.loca.lt webhook), and Vite's default host check would
@@ -236,6 +243,10 @@ export async function serve(appRoot: string, port = 5173, { page = "", watch = t
 			if (closeVite) {
 				delete shared[SERVER];
 				await vite.close();
+
+				if (!watch) {
+					await fs.rm(ownCache(appRoot), { "recursive": true, "force": true });
+				}
 			}
 		}
 	};
