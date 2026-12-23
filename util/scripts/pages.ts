@@ -268,7 +268,7 @@ if (isEntry(import.meta)) {
 		// Patterns are listed and shown as they're worked beside, and are in nothing that's built.
 		assert.ok(Object.entries(listed).every(([file, contents]) => !file.includes("patterns") && !contents.includes("patterns/app") && !contents.includes("Kept to refer to")));
 
-		const { serve } = await import("@brianjenkins94/util/vite/dev");
+		const { getViteDevServer, serve } = await import("@brianjenkins94/util/vite/dev");
 		const server = await serve(directory, 0, { "watch": false });
 
 		try {
@@ -276,6 +276,9 @@ if (isEntry(import.meta)) {
 
 			assert.ok((await pageAt("components/patterns/app/comments/index.html")).includes("aria-label=\"Someone else's\""));
 			assert.equal((await fetch(server.url + "components/patterns/app/missing/index.html")).status, 404);
+
+			// A test's server watches nothing, or what other tests write would reload its page.
+			assert.deepEqual((await getViteDevServer(directory)).watcher.getWatched(), {});
 		} finally {
 			await server.close();
 		}

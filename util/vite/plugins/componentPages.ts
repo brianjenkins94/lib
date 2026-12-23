@@ -158,7 +158,10 @@ export function componentPages(): Plugin {
 							? elementsIn(patternsIn(folder).map((name) => fs.readFileSync(path.join(folder, name + ".html"))).join(""), at).map((file) => "@awesome.me/webawesome/dist/" + file)
 							: []
 					},
-					"server": { "watch": { "ignored": ["**/.silo/**", "**/docs/**"] } }
+					// (one that doesn't watch stays so: to a test's, any file another test writes would reload its page halfway)
+					"server": config.server?.watch === null
+						? {}
+						: { "watch": { "ignored": ["**/.silo/**", "**/docs/**"] } }
 				};
 		},
 		"configResolved": function(config) {
