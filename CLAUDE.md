@@ -33,6 +33,11 @@ Stub first, then build what gets hit. Don't race ahead.
   has to be decided now. A name from the code, like `Snapshot`, is explained the first time it comes up.
 - **Only what's current is kept:** git holds the history, so code, records and these files hold what's true now.
   What stops being true is deleted, not marked as old.
+- **An idea is written down when it comes up:** the author's, an agent's, or a gap found on the way to something else.
+  It goes in the records as a feature with no code, in a line or two, before the work goes on. Chat scrolls away, and
+  an agent's notes are read by no one else. Writing it down doesn't promise to build it. It leaves when it's built, or
+  when the author says no, and that no is a decision with its why. Nothing checks this, so whoever closes a piece of
+  work reads back through it for ideas and says which it recorded.
 - **Decisions and open questions live where the project keeps them:** the spec's Open questions, or a record. Not in
   chat, where they're lost, and not here, which is only for how we work.
 
