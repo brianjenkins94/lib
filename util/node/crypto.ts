@@ -14,19 +14,18 @@ import { isEntry } from "./internal";
 // ============================================================================
 
 export function randomBytes(size: number): Buffer {
-	const array = new Uint8Array(size);
-
-	crypto.getRandomValues(array);
-
-	return Buffer.from(array);
+	return Buffer.from(randomFillSync(new Uint8Array(size)));
 }
 
-export function randomFillSync(
-	buffer: Uint8Array | Buffer,
-	offset?: number,
-	size?: number
-): Uint8Array | Buffer {
-	throw new Error("Not yet implemented.");
+// (the most a browser fills at once)
+const FILLED = 65_536;
+
+export function randomFillSync<T extends Uint8Array>(buffer: T, offset = 0, size = buffer.length - offset): T {
+	for (let at = offset; at < offset + size; at += FILLED) {
+		crypto.getRandomValues(buffer.subarray(at, Math.min(at + FILLED, offset + size)) as Uint8Array<ArrayBuffer>);
+	}
+
+	return buffer;
 }
 
 export function randomUUID(): string {
@@ -710,6 +709,13 @@ export default {
 
 if (isEntry(import.meta)) {
 	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
+
+	// Random bytes fill what they're asked to and nothing beside it, more than a browser fills at once too.
+	const filled = randomFillSync(Buffer.alloc(32), 8, 16);
+
+	assert.deepEqual([filled.subarray(0, 8), filled.subarray(24)], [Buffer.alloc(8), Buffer.alloc(8)]);
+	assert.notDeepEqual(filled.subarray(8, 24), Buffer.alloc(16));
+	assert.notDeepEqual(randomBytes(100_000).subarray(-16), Buffer.alloc(16));
 	const node = await import("node:crypto");
 
 	// An Argon2 hash is Node's own, the API's passwords' among them (its password-hash.ts, at OWASP's baseline).
