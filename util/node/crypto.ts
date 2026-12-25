@@ -32,8 +32,40 @@ export function randomUUID(): string {
 	return crypto.randomUUID();
 }
 
-export function randomInt(min: number, max?: number): number {
-	throw new Error("Not yet implemented.");
+export function randomInt(min: number, max?: number | ((error: Error | null, n: number) => void), callback?: (error: Error | null, n: number) => void): number | undefined {
+	const [from, to] = typeof max === "number"
+		? [min, max]
+		: [0, min];
+	const done = typeof max === "function"
+		? max
+		: callback;
+	const range = to - from;
+
+	if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) {
+		throw Object.assign(new TypeError("The \"min\" and \"max\" arguments must be safe integers."), { "code": "ERR_INVALID_ARG_TYPE" });
+	}
+
+	if (range <= 0 || range >= 2 ** 48) {
+		throw Object.assign(new RangeError(`The value of "max" is out of range. It must be greater than the value of "min" (${from}). Received ${to}`), { "code": "ERR_OUT_OF_RANGE" });
+	}
+
+	// (one past the last whole range is drawn again, so each is as likely as another)
+	const most = 2 ** 48 - 2 ** 48 % range;
+	const words = new Uint32Array(2);
+	let drawn: number;
+
+	do {
+		crypto.getRandomValues(words);
+		drawn = words[0] % 2 ** 16 * 2 ** 32 + words[1];
+	} while (drawn >= most);
+
+	if (done === undefined) {
+		return from + drawn % range;
+	}
+
+	setTimeout(done, 0, null, from + drawn % range);
+
+	return undefined;
 }
 
 export function getRandomValues<T extends ArrayBufferView<ArrayBuffer>>(array: T): T {
@@ -441,8 +473,17 @@ export function createPrivateKey(key: KeyLike): KeyObject {
 // Utility functions
 // ============================================================================
 
-export function timingSafeEqual(one: Buffer | Uint8Array, other: Buffer | Uint8Array): boolean {
-	throw new Error("Not yet implemented.");
+export function timingSafeEqual(one: ArrayBufferView | ArrayBuffer, other: ArrayBufferView | ArrayBuffer): boolean {
+	const [first, second] = [one, other].map((each) => (ArrayBuffer.isView(each)
+		? new Uint8Array(each.buffer, each.byteOffset, each.byteLength)
+		: new Uint8Array(each)));
+
+	if (first.length !== second.length) {
+		throw Object.assign(new RangeError("Input buffers must have the same byte length"), { "code": "ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH" });
+	}
+
+	// (every byte's compared, wherever the first that differs is)
+	return first.reduce((differs, byte, at) => differs | (byte ^ second[at]), 0) === 0;
 }
 
 export function getCiphers(): string[] {
@@ -717,6 +758,22 @@ if (isEntry(import.meta)) {
 	assert.notDeepEqual(filled.subarray(8, 24), Buffer.alloc(16));
 	assert.notDeepEqual(randomBytes(100_000).subarray(-16), Buffer.alloc(16));
 	const node = await import("node:crypto");
+
+	// Two are the same by their bytes, whatever kind each is, and can't be compared at different lengths, as Node's.
+	for (const { "timingSafeEqual": same } of [node, { "timingSafeEqual": timingSafeEqual }]) {
+		assert.equal(same(Buffer.from("secret"), new TextEncoder().encode("secret")), true);
+		assert.equal(same(Buffer.from("secret"), Buffer.from("secres")), false);
+		assert.throws(() => same(Buffer.from("a"), Buffer.from("ab")), { "name": "RangeError", "code": "ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH" });
+	}
+
+	// A random integer is every one from the first up to the last, which it never is.
+	assert.deepEqual([...new Set(Array.from({ "length": 500 }, () => randomInt(-2, 2)))].sort((a, b) => a - b), [-2, -1, 0, 1]);
+	assert.equal(await new Promise((resolve) => {
+		randomInt(1, (_error, n) => {
+			resolve(n);
+		});
+	}), 0);
+	assert.throws(() => randomInt(3, 3), { "code": "ERR_OUT_OF_RANGE" });
 
 	// An Argon2 hash is Node's own, the API's passwords' among them (its password-hash.ts, at OWASP's baseline).
 	const argon = {

@@ -36,19 +36,30 @@ export function deprecate<T extends (...args: never[]) => unknown>(
 	return deprecated as unknown as T;
 }
 
+// (what a function has its own promisified form under, as exec has)
+const PROMISIFIED = Symbol.for("nodejs.util.promisify.custom");
+
 export function promisify<T>(fn: (...args: never[]) => void): (...args: unknown[]) => Promise<T> {
-	return (...args: unknown[]) => {
+	const own = (fn as { [PROMISIFIED]?: (...args: unknown[]) => Promise<T> })[PROMISIFIED];
+
+	if (own !== undefined) {
+		return own;
+	}
+
+	return function(this: unknown, ...args: unknown[]) {
 		return new Promise((resolve, reject) => {
-			(fn as (...args: unknown[]) => void)(...args, (err: Error | null, result: T) => {
-				if (err) {
-					reject(err);
+			Reflect.apply(fn, this, [...args, (error: Error | null, result: T) => {
+				if (error) {
+					reject(error);
 				} else {
 					resolve(result);
 				}
-			});
+			}]);
 		});
 	};
 }
+
+promisify.custom = PROMISIFIED;
 
 export function callbackify<T>(fn: (...args: never[]) => Promise<T>): (...args: unknown[]) => void {
 	throw new Error("Not yet implemented.");
@@ -56,14 +67,6 @@ export function callbackify<T>(fn: (...args: never[]) => Promise<T>): (...args: 
 
 export function isArray(value: unknown): value is unknown[] {
 	return Array.isArray(value);
-}
-
-function isRegExp(value: unknown): value is RegExp {
-	return value instanceof RegExp;
-}
-
-function isDate(value: unknown): value is Date {
-	return value instanceof Date;
 }
 
 // Returns a function that logs debug messages when NODE_DEBUG includes the section
@@ -159,9 +162,102 @@ export function isDeepStrictEqual(actual: unknown, expected: unknown): boolean {
 	}
 }
 
+type Is = (value: unknown) => boolean;
+
+// Whether a value is what a built-in's own method takes, which a class of the same name or a tag set on it isn't.
+function takenBy(method: ((this: never) => unknown) | undefined): Is {
+	return (value) => {
+		if (typeof value !== "object" || value === null || method === undefined) {
+			return false;
+		}
+
+		try {
+			Reflect.apply(method, value, []);
+
+			return true;
+		} catch {
+			return false;
+		}
+	};
+}
+
+function getter(prototype: object | undefined, name: string | symbol) {
+	return prototype === undefined
+		? undefined
+		: Object.getOwnPropertyDescriptor(prototype, name)?.get;
+}
+
+const typedArray = getter(Object.getPrototypeOf(Uint8Array.prototype) as object, Symbol.toStringTag);
+
+const arrayOf = (name: string): Is => (value) => Reflect.apply(typedArray, value, []) === name;
+
+const tagged = (tag: string): Is => (value) => Object.prototype.toString.call(value) === `[object ${tag}]`;
+
+function boxed(kind: string): Is {
+	return (value) => typeof value === "object" && value !== null && tagged(kind)(value) && takenBy({
+		"Number": Number.prototype.valueOf,
+		"String": String.prototype.valueOf,
+		"Boolean": Boolean.prototype.valueOf,
+		"BigInt": BigInt.prototype.valueOf,
+		"Symbol": Symbol.prototype.valueOf
+	}[kind])(value);
+}
+
+const isArrayBuffer = takenBy(getter(ArrayBuffer.prototype, "byteLength"));
+const isSharedArrayBuffer = takenBy(getter(globalThis.SharedArrayBuffer?.prototype, "byteLength"));
+const BOXES = {
+	"isNumberObject": boxed("Number"),
+	"isStringObject": boxed("String"),
+	"isBooleanObject": boxed("Boolean"),
+	"isBigIntObject": boxed("BigInt"),
+	"isSymbolObject": boxed("Symbol")
+};
+
+// (isProxy and isExternal are false of everything, as only the engine can tell)
 export const types = {
-	"isRegExp": isRegExp,
-	"isDate": isDate
+	...BOXES,
+	"isBoxedPrimitive": (value: unknown): boolean => Object.values(BOXES).some((is) => is(value)),
+	"isRegExp": takenBy(getter(RegExp.prototype, "source")),
+	"isDate": takenBy(Date.prototype.getTime),
+	"isArgumentsObject": (value: unknown): boolean => tagged("Arguments")(value) && !(Symbol.toStringTag in (value as object)),
+	"isArrayBuffer": isArrayBuffer,
+	"isSharedArrayBuffer": isSharedArrayBuffer,
+	"isAnyArrayBuffer": (value: unknown): boolean => isArrayBuffer(value) || isSharedArrayBuffer(value),
+	"isArrayBufferView": (value: unknown): boolean => ArrayBuffer.isView(value),
+	"isDataView": (value: unknown): boolean => ArrayBuffer.isView(value) && Reflect.apply(typedArray, value, []) === undefined,
+	"isTypedArray": (value: unknown): boolean => Reflect.apply(typedArray, value, []) !== undefined,
+	"isInt8Array": arrayOf("Int8Array"),
+	"isUint8Array": arrayOf("Uint8Array"),
+	"isUint8ClampedArray": arrayOf("Uint8ClampedArray"),
+	"isInt16Array": arrayOf("Int16Array"),
+	"isUint16Array": arrayOf("Uint16Array"),
+	"isInt32Array": arrayOf("Int32Array"),
+	"isUint32Array": arrayOf("Uint32Array"),
+	"isFloat16Array": arrayOf("Float16Array"),
+	"isFloat32Array": arrayOf("Float32Array"),
+	"isFloat64Array": arrayOf("Float64Array"),
+	"isBigInt64Array": arrayOf("BigInt64Array"),
+	"isBigUint64Array": arrayOf("BigUint64Array"),
+	"isAsyncFunction": (value: unknown): boolean => typeof value === "function" && ["AsyncFunction", "AsyncGeneratorFunction"].some((tag) => tagged(tag)(value)),
+	"isGeneratorFunction": (value: unknown): boolean => typeof value === "function" && ["GeneratorFunction", "AsyncGeneratorFunction"].some((tag) => tagged(tag)(value)),
+	"isGeneratorObject": (value: unknown): boolean => ["Generator", "AsyncGenerator"].some((tag) => tagged(tag)(value)),
+	"isPromise": (value: unknown): boolean => value instanceof Promise,
+	"isMap": takenBy(getter(Map.prototype, "size")),
+	"isSet": takenBy(getter(Set.prototype, "size")),
+	"isMapIterator": tagged("Map Iterator"),
+	"isSetIterator": tagged("Set Iterator"),
+	"isWeakMap": takenBy(function(this: WeakMap<object, unknown>) {
+		return WeakMap.prototype.has.call(this, {});
+	}),
+	"isWeakSet": takenBy(function(this: WeakSet<object>) {
+		return WeakSet.prototype.has.call(this, {});
+	}),
+	"isNativeError": (value: unknown): boolean => tagged("Error")(value) && value instanceof Error,
+	"isModuleNamespaceObject": (value: unknown): boolean => tagged("Module")(value) && Object.getPrototypeOf(value) === null,
+	"isKeyObject": (value: unknown): boolean => tagged("KeyObject")(value),
+	"isCryptoKey": (value: unknown): boolean => typeof CryptoKey === "function" && value instanceof CryptoKey,
+	"isProxy": (_value: unknown): boolean => false,
+	"isExternal": (_value: unknown): boolean => false
 };
 
 // Re-export TextEncoder and TextDecoder from global
@@ -202,6 +298,15 @@ if (isEntry(import.meta)) {
 	assert.equal(format(record), node.format(record));
 	assert.equal(format("a %s", "b", nested), node.format("a %s", "b", nested));
 	assert.equal(format("plain", 2, "three"), node.format("plain", 2, "three"));
+
+	// A function that has its own promisified form gives that, and another is called as the method it was.
+	const { execFile } = await import("node:child_process");
+
+	assert.equal(promisify(execFile), node.promisify(execFile));
+	assert.equal(promisify.custom, node.promisify.custom);
+	assert.equal(await { "n": 2, "twice": promisify(function(this: { "n": number }, by: number, done: (error: null, value: number) => void) {
+		done(null, this.n * by);
+	}) }.twice(3), 6);
 
 	// Values are inspected as Node inspects them, past two levels, by class and across lines, as a program logs them.
 	class Point {
@@ -259,4 +364,53 @@ if (isEntry(import.meta)) {
 
 	assert.equal(isDeepStrictEqual(same, structuredClone(same)), true);
 	assert.equal(isDeepStrictEqual(numbered, named), node.isDeepStrictEqual(numbered, named));
+
+	// Each value is of the types Node says it is, and of no other: a tag or a prototype set on an object makes it neither.
+	const kinds: unknown[] = [
+		undefined,
+		null,
+		1,
+		"a",
+		{},
+		[],
+		new Object(1),
+		new Object("a"),
+		new Object(false),
+		new Object(1n),
+		new Object(Symbol("a")),
+		new Date(),
+		/a/u,
+		new Map(),
+		new Set(),
+		new WeakMap(),
+		new WeakSet(),
+		new Map().keys(),
+		new Set().values(),
+		Promise.resolve(),
+		new ArrayBuffer(1),
+		new SharedArrayBuffer(1),
+		new DataView(new ArrayBuffer(1)),
+		new Uint8Array(1),
+		new BigInt64Array(1),
+		Buffer.from("a"),
+		new Error("a"),
+		new TypeError("a"),
+		() => 1,
+		async () => 1,
+		function *() {},
+		async function *() {},
+		(function *() {})(),
+		node,
+		(function() {
+			// eslint-disable-next-line prefer-rest-params -- isArgumentsObject is asked about one
+			return arguments;
+		})(),
+		{ [Symbol.toStringTag]: "Map" },
+		Object.create(Map.prototype),
+		Object.create(Date.prototype)
+	];
+
+	for (const [at, kind] of kinds.entries()) {
+		assert.deepEqual(Object.keys(types).filter((name) => types[name as keyof typeof types](kind)), Object.keys(types).filter((name) => (node.types as unknown as Record<string, Is>)[name](kind)), String(at));
+	}
 }
