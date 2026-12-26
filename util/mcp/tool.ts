@@ -32,7 +32,9 @@ import { siloPaths } from "@brianjenkins94/util/silo/paths";
 import { parsePolicy, ruleFor, withRule } from "@brianjenkins94/util/silo/policy";
 import { appendRun, gitUser, loadRuns, nodeEnvironment } from "@brianjenkins94/util/silo/runs";
 // The broker's shared decision core (BERNARD redline + JUDICIAL) — reused for runtime net + fs gating.
+import type { Calls } from "./calls";
 import { judicial, redline } from "@brianjenkins94/util/silo/enforce/decide.mjs";
+import { createCalls } from "./calls";
 
 export interface ToolResult { "content": { "type": "text"; "text": string }[]; "isError"?: boolean }
 
@@ -122,9 +124,10 @@ export interface ToolContext {
 	"updateTool": (tool: McpTool) => void;
 	/**
 	 * Report progress for a long-running op. Only reaches the client if it opted in by sending a
-	 * progressToken with the call (else a no-op); `total` is optional (indeterminate progress).
+	 * progressToken with the call (else a no-op); `total` is optional (indeterminate progress). What's `said` last is
+	 * also what a call that yields (`yieldMs`) answers with so far.
 	 */
-	"progress": (progress: number, total?: number) => void;
+	"progress": (progress: number, total?: number, said?: string) => void;
 	/**
 	 * This tool's trust confidence from the server's run ledger (`.silo/runs/`) — a score that rises with clean
 	 * runs and fades when the tool changes. `undefined` if the server keeps no ledger
@@ -135,7 +138,8 @@ export interface ToolContext {
 
 export interface McpTool {
 	"name": string;
-	"config": { "title"?: string; "description": string; "inputSchema": Record<string, unknown> };
+	// `yieldMs`: a call that takes longer answers with how it's going and goes on, and calls_wait gives the rest.
+	"config": { "title"?: string; "description": string; "inputSchema": Record<string, unknown>; "yieldMs"?: number };
 	// eslint-disable-next-line ts/no-explicit-any -- A tool's args are shaped by its own input schema, and `unknown` would refuse every handler that names them.
 	"handler": (args: any, context: ToolContext) => ToolResult | Promise<ToolResult>;
 }
@@ -512,9 +516,15 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 		// Its content hash, once for this call: what its confidence and its run in the ledger are keyed on.
 		const sha = await shaOfTool(resolved);
 		const startedAt = new Date().toISOString();
+		const { yieldMs } = resolved.config;
+		// (the client's cancel stops a call it's still waiting on; one that yielded has answered it, and is stopped by calls_wait)
+		const stopping = new AbortController();
+		let said: string | undefined;
 
 		const context: ToolContext = {
-			"signal": extra.signal,
+			"signal": yieldMs === undefined
+				? extra.signal
+				: AbortSignal.any([extra.signal, stopping.signal]),
 			// Raw elicitation — still used by tools that request structured input (e.g. admin_review_discoveries).
 			// NOTE: agent-driven calls auto-decline in some clients (incl. Claude Code); prefer `confirm` (MRTR).
 			"elicit": (params) => server.server.elicitInput(
@@ -534,7 +544,9 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			},
 			"addTool": (tool: McpTool) => { registerTool(server, tool); },
 			"updateTool": (tool: McpTool) => { updateTool(server, tool); },
-			"progress": (progress, total) => {
+			"progress": (progress, total, saying) => {
+				said = saying ?? said;
+
 				const token = (extra)._meta?.progressToken;
 
 				if (token === undefined) {
@@ -549,7 +561,8 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 						"progress": progress,
 						...(total !== undefined
 							? { "total": total }
-							: {})
+							: {}),
+						...saying !== undefined && { "message": saying }
 					}
 				});
 			},
@@ -557,31 +570,82 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			"confidence": () => confidenceForTool(server, name, sha)
 		};
 
-		try {
-			const runHandler = () => resolved.handler(toolArgs, context);
+		const answer = async (): Promise<ToolResult> => {
+			try {
+				const runHandler = () => resolved.handler(toolArgs, context);
 			// A brokered server gates the handler's node-side net + fs calls inside a broker scope; others run bare.
-			const result = brokeredServers.has(server)
-				? await (await import("./broker.js")).brokerStore.run({
-						"name": name,
-						...makeGates(name, serverPaths.get(server), approved)
-					}, runHandler)
-				: await runHandler();
+				const result = brokeredServers.has(server)
+					? await (await import("./broker.js")).brokerStore.run({
+							"name": name,
+							...makeGates(name, serverPaths.get(server), approved)
+						}, runHandler)
+					: await runHandler();
 
-			recordToolRun(server, name, sha, startedAt, result.isError ? 1 : 0);
+				recordToolRun(server, name, sha, startedAt, result.isError ? 1 : 0);
 
-			return result;
-		} catch (error) {
-			if (error instanceof ConfirmationRequired) {
-				return confirmationResult(error);   // an MRTR gate — nothing executed, not a run
+				return result;
+			} catch (error) {
+				if (error instanceof ConfirmationRequired) {
+					return confirmationResult(error);   // an MRTR gate — nothing executed, not a run
+				}
+
+				recordToolRun(server, name, sha, startedAt, 1);
+
+				return fail(`${name} failed: ${error instanceof Error
+					? error.message
+					: String(error)}`);
 			}
+		};
 
-			recordToolRun(server, name, sha, startedAt, 1);
-
-			return fail(`${name} failed: ${error instanceof Error
-				? error.message
-				: String(error)}`);
-		}
+		return yieldMs === undefined
+			? answer()
+			: callsOf(server).yielding({
+					"tool": name,
+					"answer": answer(),
+					"said": () => said,
+					"stop": () => { stopping.abort(new Error("The call was stopped.")); }
+				}, yieldMs);
 	};
+}
+
+const runningCalls = new WeakMap<McpServer, Calls>();
+
+const WAIT_MS = 45_000;
+
+// A server's calls that yielded, and the tool that waits for them: there from its first tool that may yield. They stop
+// when the client goes, as a call it's waiting on does.
+function callsOf(server: McpServer): Calls {
+	const known = runningCalls.get(server);
+
+	if (known !== undefined) {
+		return known;
+	}
+
+	const calls = createCalls();
+
+	runningCalls.set(server, calls);
+	registerTool(server, defineTool({
+		"name": "calls_wait",
+		"config": {
+			"title": "Wait for a call",
+			"description": "A slow tool's call answers with { running, soFar } while it goes on: this waits for the rest. Give running as call: you get the tool's own answer if it comes in time, else how it's going by then, to be asked again. Tell the person how it's going between. An answer is given once.",
+			"inputSchema": {
+				"call": z.string().describe("The call's name, from its running."),
+				"waitMs": z.number().int().min(0).max(600_000).optional().describe(`How long to wait (default ${String(WAIT_MS)}).`),
+				"stop": z.boolean().optional().describe("Stop it, and give what it answers.")
+			}
+		},
+		"handler": async ({ call, waitMs = WAIT_MS, stop }) => calls.wait(call, waitMs, stop)
+	}));
+
+	const previous = server.server.onclose;
+
+	server.server.onclose = (): void => {
+		calls.stopAll();
+		previous?.();
+	};
+
+	return calls;
 }
 
 /** Appended to every tool's inputSchema so a re-invocation can carry the approved confirmations (MRTR). */
@@ -609,6 +673,10 @@ function registryFor(server: McpServer): Map<string, ToolHandle> {
 
 /** Register a tool whose live definition comes from `resolve` (fixed for stdio, hot-reloaded for the bridge). */
 export function registerResolvingTool(server: McpServer, name: string, config: McpTool["config"], resolve: () => McpTool | undefined | Promise<McpTool | undefined>): void {
+	if (config.yieldMs !== undefined) {
+		callsOf(server);
+	}
+
 	const inputSchema = {
 		...(config.inputSchema ?? {}),
 		"_approved": APPROVED_FIELD
@@ -637,6 +705,10 @@ export function updateTool(server: McpServer, tool: McpTool): void {
 		registerTool(server, tool);
 
 		return;
+	}
+
+	if (tool.config.yieldMs !== undefined) {
+		callsOf(server);
 	}
 
 	existing.update({
