@@ -6,8 +6,7 @@
  * envelope by its run id. Everything lives in git under `.silo/`, so it travels with the repo (the whole layout, and
  * who writes what: ./layout):
  *
- *   .silo/local/raw/<user>.jsonl                 one envelope per run, appended (a run kept local goes in
- *                                                local/runs/<user>.jsonl instead: RunScope)
+ *   .silo/local/runs/<user>/                     every run whole, compacted (./runs)
  *   .silo/local/evidence/<user>/<env>/<file>.jsonl
  *                                                what that user's runs in that environment observed of <file>: one
  *                                                line per (span, kind), sorted, summaries that fade as runs go by
@@ -24,7 +23,7 @@
 import type { WsConsumer } from "./detect.js";
 import { isEntry } from "@brianjenkins94/util/env";
 import { digest } from "./graph.js";
-import { evidencePathFor, localEvidencePathFor, reachersPathFor, readable, slug, VERSIONS } from "./layout.js";
+import { localEvidencePathFor, readable, slug, VERSIONS } from "./layout.js";
 
 /** Where a run ran — a coarse class detected automatically, plus a name its user chose (never a fingerprint). */
 export interface Environment {
@@ -67,6 +66,8 @@ export interface RunEnvelope {
 	"exit": number;
 	/** Stopped by its user (Ctrl-C, Stop) rather than ending by itself. */
 	"stopped"?: true;
+	/** Never shared: too frequent or personal (the editor as it's used, an MCP server's tool calls). */
+	"local"?: true;
 	/** Who ran it (a slug of their git identity: userSlug). */
 	"user": string;
 	"environment": Environment;
@@ -795,12 +796,6 @@ export const HALF_LIFE_RUNS = 20;
 /** Below this many faded runs, a span no run reports any more (its code changed or went) is dropped. */
 const FORGOTTEN = 0.05;
 
-/** Where `user`'s runs in `environment` keep what they observed of `file` (repo-relative), from the repo root:
- *  committed, what was seen (`stableOf`). */
-export function evidencePath(user: string, environment: Environment, file: string): string {
-	return evidencePathFor(user, environmentKey(environment), file);
-}
-
 /** The same on this machine (`.silo/local/`): every count, weight and run behind it (`Observation`). */
 export function localEvidencePath(user: string, environment: Environment, file: string): string {
 	return localEvidencePathFor(user, environmentKey(environment), file);
@@ -953,7 +948,7 @@ export function foldReached(known: Observation[], reached: ({ "span": string; "c
 export const reachKey = (file: string, name: string): string => digest(`${file}#${name}`).slice(0, 8);
 
 // A test or way in whose latest run in an environment reached code there: when that run ended, and the files it reached,
-// which its next run takes it off. Each environment lists them beside its folder (reachersPath).
+// which its next run takes it off. Each environment lists them beside its folder (./layout's localReachersPathFor).
 export interface Reacher { "key": string; "file": string; "name": string; "at": string; "files": string[] }
 
 // One run's tests and ways in, put on what they reached of a file: `replaced` (the run's, and any it replaces) come off
@@ -1009,10 +1004,6 @@ export function fromStable(stable: StableObservation[]): Observation[] {
 			}
 		];
 	});
-}
-
-export function reachersPath(user: string, environment: Environment): string {
-	return reachersPathFor(user, environmentKey(environment));
 }
 
 // An environment's tests and ways in, a line each. A merge brings both sides' line for a test: its latest run's wins.

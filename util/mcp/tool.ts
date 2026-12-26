@@ -22,15 +22,14 @@ import { z } from "zod";
 import type { BrokerScope } from "./broker";
 import { sinks } from "@brianjenkins94/util/logger";
 // The run ledger and the policy (util/silo) — parser-free (util/fs only), so recording/gating never pulls the analysis.
-import type { Confidence } from "@brianjenkins94/util/silo/evidence";
-import type { RunScope } from "@brianjenkins94/util/silo/layout";
+import type { Confidence, RunEnvelope } from "@brianjenkins94/util/silo/evidence";
 import type { SiloPaths } from "@brianjenkins94/util/silo/paths";
 import type { Policy } from "@brianjenkins94/util/silo/policy";
 import { confidence } from "@brianjenkins94/util/silo/evidence";
 import { policyPath, userPolicyPath } from "@brianjenkins94/util/silo/layout";
 import { siloPaths } from "@brianjenkins94/util/silo/paths";
 import { parsePolicy, ruleFor, withRule } from "@brianjenkins94/util/silo/policy";
-import { appendRun, gitUser, loadRuns, nodeEnvironment } from "@brianjenkins94/util/silo/runs";
+import { allRuns, gitUser, keepRun, nodeEnvironment, packRuns } from "@brianjenkins94/util/silo/runs";
 // The broker's shared decision core (BERNARD redline + JUDICIAL) — reused for runtime net + fs gating.
 import type { Calls } from "./calls";
 import { judicial, redline } from "@brianjenkins94/util/silo/enforce/decide.mjs";
@@ -229,14 +228,16 @@ function confirmationResult(error: ConfirmationRequired): ToolResult {
 
 // ── Run ledger: every tool invocation is a run in the server's run ledger (util/silo/evidence's envelopes — the one
 //    ledger, the editor's too), so a server accrues a trust score per tool with no per-tool wiring. A tool's run names
-//    it as its entry (`tool:<name>`) and its content hash as that entry's version. Kept LOCAL by default
-//    (`.silo/local/runs/<user>.jsonl`, out of git): a server's tools are called far more often than anyone would want
-//    in a shared history, and a tool's confidence is then this machine's. `configureServerRuns(…, { "share": true })`
-//    puts them in the committed `.silo/runs/` instead, beside collaborators'. The server's `.silo/` root is set by
+//    it as its entry (`tool:<name>`) and its content hash as that entry's version. Each says it's
+//    `local` by default, so no commit shares it: a server's tools are called far more often than anyone would want in a
+//    shared history, and a tool's confidence is then this machine's. `configureServerRuns(…, { "share": true })` leaves
+//    them for a commit to share, beside collaborators'. The server's `.silo/` root is set by
 //    serveMcp/runStdio and runBridge; without it, recording is a silent no-op (e.g. a colocated bind() that never went
 //    through serveMcp). ──
 const serverPaths = new WeakMap<McpServer, SiloPaths>();
-const serverRuns = new WeakMap<McpServer, { "user": string; "scope": RunScope }>();
+const serverRuns = new WeakMap<McpServer, { "user": string; "share": boolean }>();
+// (what the ledger held as the server first ran a tool, and its own runs since)
+const serverLedgers = new WeakMap<McpServer, Promise<RunEnvelope[]>>();
 
 /** Point a server's run ledger at `root`'s `.silo/` — its runs kept local unless `share` (see above). Called by the
  *  serve paths. */
@@ -244,9 +245,7 @@ export function configureServerRuns(server: McpServer, root: string, options: { 
 	serverPaths.set(server, siloPaths(root));
 	serverRuns.set(server, {
 		"user": gitUser(root) ?? "local",
-		"scope": options.share === true
-			? "shared"
-			: "local"
+		"share": options.share === true
 	});
 }
 
@@ -259,16 +258,18 @@ async function shaOfTool(tool: McpTool): Promise<string> {
 const toolEntry = (name: string): string => "tool:" + name;
 
 /** Confidence for a tool (by its content hash) from the server's ledger (undefined when the server keeps no `.silo/`). */
-function confidenceForTool(server: McpServer, name: string, sha: string): Confidence | undefined {
+async function ledgerOf(server: McpServer): Promise<RunEnvelope[] | undefined> {
 	const paths = serverPaths.get(server);
 
-	return paths === undefined
-		? undefined
-		: confidence(loadRuns(paths), toolEntry(name), sha);
+	if (paths !== undefined && !serverLedgers.has(server)) {
+		serverLedgers.set(server, allRuns(paths, ["saw"]).catch(() => []));
+	}
+
+	return serverLedgers.get(server);
 }
 
-/** Append a run to the ledger — best-effort, so a ledger write never affects the tool's result. */
-function recordToolRun(server: McpServer, name: string, sha: string, startedAt: string, exit: number): void {
+/** Keep a run in the ledger — best-effort, so a ledger write never affects the tool's result. */
+async function recordToolRun(server: McpServer, name: string, sha: string, startedAt: string, exit: number): Promise<void> {
 	const paths = serverPaths.get(server);
 
 	const runs = serverRuns.get(server);
@@ -277,7 +278,7 @@ function recordToolRun(server: McpServer, name: string, sha: string, startedAt: 
 		return;
 	}
 
-	appendRun(paths, {
+	const run: RunEnvelope = {
 		"type": "run",
 		"id": crypto.randomUUID(),
 		"title": name,
@@ -286,10 +287,16 @@ function recordToolRun(server: McpServer, name: string, sha: string, startedAt: 
 		"startedAt": startedAt,
 		"endedAt": new Date().toISOString(),
 		"exit": exit,
+		...runs.share
+			? {}
+			: { "local": true },
 		"user": runs.user,
 		"environment": nodeEnvironment(),
 		"files": { [toolEntry(name)]: sha }
-	}, runs.scope).catch(() => undefined);
+	};
+
+	(await ledgerOf(server)).push(run);
+	await keepRun(paths, run).then(async () => packRuns(paths, runs.user)).catch(() => undefined);
 }
 
 // ── Runtime capability broker. During a brokered tool handler, node-side `fetch` (net) and every `util/fs`
@@ -516,6 +523,7 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 		// Its content hash, once for this call: what its confidence and its run in the ledger are keyed on.
 		const sha = await shaOfTool(resolved);
 		const startedAt = new Date().toISOString();
+		const ledger = await ledgerOf(server);
 		const { yieldMs } = resolved.config;
 		// (the client's cancel stops a call it's still waiting on; one that yielded has answered it, and is stopped by calls_wait)
 		const stopping = new AbortController();
@@ -567,7 +575,9 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 				});
 			},
 			// This tool's trust confidence from the server's run ledger (churn-decayed; undefined if none kept).
-			"confidence": () => confidenceForTool(server, name, sha)
+			"confidence": () => (ledger === undefined
+				? undefined
+				: confidence(ledger, toolEntry(name), sha))
 		};
 
 		const answer = async (): Promise<ToolResult> => {
@@ -581,7 +591,8 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 						}, runHandler)
 					: await runHandler();
 
-				recordToolRun(server, name, sha, startedAt, result.isError ? 1 : 0);
+				// eslint-disable-next-line no-void -- The ledger is best-effort: the tool answers without waiting for it.
+				void recordToolRun(server, name, sha, startedAt, result.isError ? 1 : 0);
 
 				return result;
 			} catch (error) {
@@ -589,7 +600,8 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 					return confirmationResult(error);   // an MRTR gate — nothing executed, not a run
 				}
 
-				recordToolRun(server, name, sha, startedAt, 1);
+				// eslint-disable-next-line no-void -- The ledger is best-effort: the tool answers without waiting for it.
+				void recordToolRun(server, name, sha, startedAt, 1);
 
 				return fail(`${name} failed: ${error instanceof Error
 					? error.message

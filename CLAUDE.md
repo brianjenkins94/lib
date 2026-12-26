@@ -33,6 +33,9 @@ Stub first, then build what gets hit. Don't race ahead.
   has to be decided now. A name from the code, like `Snapshot`, is explained the first time it comes up.
 - **Only what's current is kept:** git holds the history, so code, records and these files hold what's true now.
   What stops being true is deleted, not marked as old.
+- **No code for an old format:** when what's kept changes shape, what's there is converted once, by a script that's thrown
+  away, and nothing in the repository reads, writes or upgrades the old one. Code that does is run by no one after the
+  first day, and it's kept working for good.
 - **An idea is written down when it comes up:** the author's, an agent's, or a gap found on the way to something else.
   It goes in the records as a feature with no code, in a line or two, before the work goes on. Chat scrolls away, and
   an agent's notes are read by no one else. Writing it down doesn't promise to build it. It leaves when it's built, or

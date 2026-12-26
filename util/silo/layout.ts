@@ -19,14 +19,14 @@
  *     versions.json                       SHARED · the exact version each dependency loads at, when no lockfile says
  *                                                  (the editor's: each range resolved a week old, kept until it changes)
  *     local/                              LOCAL  · this machine's alone, never committed:
- *       runs/<user>.jsonl                   runs too frequent or personal to share (an MCP server's tool calls)
- *       raw/<user>.jsonl                    each program's newest runs, an envelope a line: what runs/ is reduced from
+ *       runs/<user>/<id>.clp                a run, whole, compacted (../clp); many are packed into one (pack-<id>.clp). What's
+ *                                             shared is reduced from these, but for those that say they're `local`
  *       evidence/<user>/<env>/<file>.jsonl  every count of what its runs observed of a file (./evidence)
  *       evidence/<user>/<env>.jsonl         the tests and ways in whose latest run there reached code (./evidence)
  *       times/<user>/<env>/<program>.jsonl  each function's own time in a program's newest profiles (./reduce)
  *       samples/<file>.jsonl                value samples (a real value can hold secrets)
- *       traces/<file>.jsonl                 every run of a file kept here: its values as they were, the text it ran
- *                                             (never shared: a value can hold anything a run read — ./traces)
+ *       values/<file>/<at>.<key>.clp        what a run saw of a file: its values and calls as they were, the text it ran
+ *                                             (never shared: a value can hold anything a run read)
  *       …                                   caches and raw detail (CPU profiles, recorded results, parse caches)
  *
  * Designed for collaborators. Anything a person writes goes in a file only they write, named for them (`<kind>/<user>`),
@@ -112,44 +112,25 @@ export const POLICY_GLOB = `**/${SILO_DIR}/{policy.json,policy/*.json}`;
  *  collaborator loads what the baseline was made from). */
 export const versionsPath = (): string => `${SILO_DIR}/versions.json`;
 
-/**
- * Who a run is evidence for. `shared` runs are committed — each user writes only their own file, and `*.jsonl
- * merge=union` keeps everyone's lines across branches, so collaborators never conflict — and they're the runs a
- * teammate sees. `local` runs stay on this machine (under `local/`): what's too frequent or too personal to put in
- * everyone's history, such as every call an MCP server's tools take.
- */
-export type RunScope = "shared" | "local";
-
 /** Where `user`'s vouches go (./select): committed, a file a person, merged by line as runs are. */
 export const vouchesPath = (user: string): string => `${SILO_DIR}/vouches/${userFile(user)}.jsonl`;
 
 /** Where everyone's vouches are. */
 export const VOUCHES_DIR = `${SILO_DIR}/vouches`;
 
-/** Where `user`'s run envelopes go: shared runs in `runs/`, local ones in `local/runs/`. */
-export function runsPath(user: string, scope: RunScope = "shared"): string {
-	return `${scope === "local"
-		? LOCAL_DIR
-		: SILO_DIR}/runs/${userFile(user)}.jsonl`;
-}
+/** Where what's shared of `user`'s runs goes (./reduce). */
+export const runsPath = (user: string): string => `${SILO_DIR}/runs/${userFile(user)}.jsonl`;
 
-/** Where `user`'s runs in an environment (`environmentKey`, ./evidence) keep what they observed of `file`: committed,
- *  what was seen (./evidence `stableOf`), so a run that behaves as the ones before changes nothing. */
-export const evidencePathFor = (user: string, environmentKey: string, file: string): string => `${SILO_DIR}/evidence/${userFile(user)}/${environmentKey}/${file}.jsonl`;
-
-// The tests and ways in whose latest run in an environment reached code there (./evidence `Reacher`), beside that
-// environment's folder.
-export const reachersPathFor = (user: string, environmentKey: string): string => `${SILO_DIR}/evidence/${userFile(user)}/${environmentKey}.jsonl`;
-
-/** The same, on this machine only: every count, weight and run behind it, which change with each run. */
+/** Where `user`'s runs in an environment (`environmentKey`, ./evidence) keep what they observed of `file`, on this machine only:
+ *  every count, weight and run behind it, which change with each run. */
 export const localEvidencePathFor = (user: string, environmentKey: string, file: string): string => `${LOCAL_DIR}/evidence/${userFile(user)}/${environmentKey}/${file}.jsonl`;
 
 // The tests and ways in whose latest run in an environment reached code there, with the files each reached, beside that
 // environment's folder on this machine.
 export const localReachersPathFor = (user: string, environmentKey: string): string => `${LOCAL_DIR}/evidence/${userFile(user)}/${environmentKey}.jsonl`;
 
-// `user`'s runs to share, every one as it ended, on this machine: what a commit reduces into runsPath (./reduce).
-export const rawRunsPath = (user: string): string => `${LOCAL_DIR}/raw/${userFile(user)}.jsonl`;
+// Where every run of `user`'s is kept on this machine, whole (./runs): what a commit reduces into runsPath (./reduce).
+export const keptRunsDir = (user: string): string => `${LOCAL_DIR}/runs/${userFile(user)}`;
 
 // Where `user`'s profiled runs keep each function's own time, in <environment>/<program>.jsonl (./reduce).
 export const localTimesDir = (user: string): string => `${LOCAL_DIR}/times/${userFile(user)}`;
@@ -174,8 +155,9 @@ export const ledgerDir = (): string => `${SILO_DIR}/features`;
 /** Where the feature `name`'s decision is kept: its name as a file name (`slug`). */
 export const featurePath = (name: string): string => `${ledgerDir()}/${slug(name) ?? "feature"}.json`;
 
-/** Where this machine keeps every run of `file` it has, values and all (./traces). */
-export const localTracesPath = (file: string): string => `${LOCAL_DIR}/traces/${file}.jsonl`;
+// Where this machine keeps the values each run of `file` saw, whole and compacted, a file a run (never shared: a value can
+// hold anything a run read).
+export const localValuesDir = (file: string): string => `${LOCAL_DIR}/values/${file}`;
 
 /** Where this machine keeps the value samples of `file` (./evidence). */
 export const samplesPath = (file: string): string => `${LOCAL_DIR}/samples/${file}.jsonl`;
@@ -231,10 +213,8 @@ if (isEntry(import.meta)) {
 	assert.equal(vouchesPath(""), ".silo/vouches/local.jsonl", "no usable name: `local`");
 	assert.equal(runsPath("ada"), ".silo/runs/ada.jsonl");
 	assert.equal(versionsPath(), ".silo/versions.json");
-	assert.equal(runsPath("ada", "local"), ".silo/local/runs/ada.jsonl");
-	assert.equal(evidencePathFor("ada", "laptop.tsval.chromium-140.macos", "src/a.ts"), ".silo/evidence/ada/laptop.tsval.chromium-140.macos/src/a.ts.jsonl");
+	assert.equal(keptRunsDir("ada"), ".silo/local/runs/ada");
 	assert.equal(annotationsPath("Notes", "ada", "src/a.ts"), ".silo/notes/ada/src/a.ts.jsonl");
-	assert.equal(localTracesPath("src/a.ts"), ".silo/local/traces/src/a.ts.jsonl");
 	assert.equal(POLICY_GLOB, "**/.silo/{policy.json,policy/*.json}");
 	assert.deepEqual(GITIGNORE.split("\n").filter(Boolean), ["!*", "/local/"], "everything in git, /local/ out");
 

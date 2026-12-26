@@ -1,0 +1,7 @@
+{
+  "title": "CLP",
+  "why": "JSON records are kept small, come back as they were, and are searched as they're kept (util/clp), as YScope's CLP keeps JSON logs (github.com/y-scope/clp) and its author's Lager did in 2021. Records of the same keys are kept together, column by column, at every depth, so an array of records in a record is kept that way too; each string is kept once; numbers that climb are kept as their steps; and the order they came in is kept, which Lager lost. On 2026-12-26 a browser's 163 kept runs, 195 MB as text and 11.8 MB zipped, took 3.4 MB so. They're read where they are: a search says the path of each string that matches, under one key if it's given one, and a path is read, a field or a whole record, with only the columns on the way to it opened, and records can be read without the fields named. The strings are zipped apart from the columns, so a search for what no record holds never opens the columns. It's written in TypeScript, in a format of its own, as CLP's browser library only reads what CLP wrote. silo's runs (F-10) and the values the editor's Margin keeps are kept with it. It's for what stays on a machine: what's committed is lines of JSON, which git merges.",
+  "owns": [
+    "util/clp.ts"
+  ]
+}

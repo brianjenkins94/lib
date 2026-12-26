@@ -1,46 +1,168 @@
 /**
- * silo — the run ledger's Node side. The ledger is `./evidence`'s: one envelope per run, in
- * `.silo/runs/<user>.jsonl` when it's shared (committed — the same files the editor writes) or
- * `.silo/local/runs/<user>.jsonl` when it stays on this machine (`RunScope`). This reads and appends them from a Node
- * process (a command line, an MCP server) and says what such a process runs on and who runs it. How far to trust what
+ * silo — the run ledger, read and written. Every run is kept on the machine that ran it, once, whole and compacted, in
+ * `.silo/local/runs/<user>/`; a commit shares what they add in `.silo/runs/<user>.jsonl` (./reduce). The editor, a command
+ * line and an MCP server keep theirs the same way. This also says what a Node process runs on and who runs it. How far to trust what
  * an entry does is `./evidence`'s `confidence`, over the envelopes read here. (What a person allows always is a rule in
  * their policy — `.silo/policy/<user>.json`, ./policy — and what they answer at a call is recorded in the run.)
  */
 
 import type { Environment, RunEnvelope } from "./evidence.js";
-import type { RunScope } from "./layout.js";
 import type { SiloPaths } from "./paths.js";
 
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { compact, open } from "@brianjenkins94/util/clp";
 import { isEntry } from "@brianjenkins94/util/env";
 import * as fs from "@brianjenkins94/util/fs";
+import { sleep } from "@brianjenkins94/util/sleep";
 
-import { envelopeLine, parseRuns, storedRuns, userSlug } from "./evidence.js";
-import { rawRunsPath, runsPath } from "./layout.js";
+import { parseRuns, userSlug } from "./evidence.js";
+import { keptRunsDir, slug } from "./layout.js";
 import { ensureSiloDir, siloPaths } from "./paths.js";
 
-/** Every run in the ledger this machine has: every user's shared runs, those not shared yet, and those kept local here;
- *  each once, as it ended where this machine has that. */
-export function loadRuns(paths: SiloPaths): RunEnvelope[] {
-	const runs = [paths.runs, paths.localRuns, paths.rawRuns].filter((folder) => fs.existsSync(folder)).flatMap((folder) => fs.readdirSync(folder).filter((name) => name.endsWith(".jsonl")).flatMap((name) => parseRuns(fs.readFileSync(path.join(folder, name)))));
+// How many files of one run each there are before they're packed into one: small enough to read them all, and a thousand
+// runs take 2.6 MB a file each and 0.4 MB together.
+const MANY = 50;
+const COMPACTED = ".clp";
+const PACK = "pack-";
 
-	return [
-		...new Map(runs.map((run) => [run.id, run])).values()
-	];
+interface Found { "runs": Map<string, RunEnvelope>; "files": Map<string, number> }
+
+// A folder's runs, each once: a file of its own is a run as it was last kept, whatever an older pack has. A pack made since
+// the folder was listed took files with it, so it's listed again.
+async function foundIn(folder: string, wanted: (name: string) => boolean, without: string[] = []): Promise<Found> {
+	const names = fs.existsSync(folder)
+		? fs.readdirSync(folder).filter((name) => name.endsWith(COMPACTED) && wanted(name))
+		: [];
+	const files = new Map<string, number>();
+	const read = await Promise.all(names.map(async function(name) {
+		const file = path.join(folder, name);
+
+		try {
+			const { mtimeMs } = fs.statSync(file);
+			const runs = await (await open(new Uint8Array(await fs.readFile(file, { "encoding": null })))).records(without) as unknown as RunEnvelope[];
+
+			files.set(file, mtimeMs);
+
+			return {
+				"packed": name.startsWith(PACK),
+				"runs": runs
+			};
+		} catch (error) {
+			if (!fs.existsSync(file)) {
+				return undefined;
+			}
+
+			throw new Error(`Unable to read the runs kept in ${file}.`, { "cause": error });
+		}
+	}));
+
+	if (read.includes(undefined)) {
+		return foundIn(folder, wanted, without);
+	}
+
+	const runs = new Map<string, RunEnvelope>();
+
+	for (const { packed, "runs": its } of read.toSorted((one, other) => Number(other.packed) - Number(one.packed))) {
+		for (const run of its) {
+			if (!packed || (runs.get(run.id)?.endedAt ?? "") <= run.endedAt) {
+				runs.set(run.id, run);
+			}
+		}
+	}
+
+	return { "runs": runs, "files": files };
 }
 
-/** Append one run's envelope to its user's file on this machine: `shared`, where a commit shares it from (./reduce), or
- *  kept local (creating `.silo/` if needed). */
-export async function appendRun(paths: SiloPaths, envelope: RunEnvelope, scope: RunScope = "shared"): Promise<void> {
+// (Windows won't put a file in the place of one that's being read, which is over in a moment)
+const TRIES = 100;
+
+async function replace(from: string, to: string, tries = TRIES): Promise<void> {
+	try {
+		await fs.rename(from, to);
+	} catch (error) {
+		if (tries === 0 || !["EACCES", "EBUSY", "EPERM"].includes((error as NodeJS.ErrnoException).code)) {
+			throw error;
+		}
+
+		await sleep(10);
+		await replace(from, to, tries - 1);
+	}
+}
+
+// (whole or not there: another process can be reading the folder)
+async function put(file: string, runs: RunEnvelope[]): Promise<void> {
+	await fs.mkdir(path.dirname(file), { "recursive": true });
+
+	const written = `${file}.${crypto.randomUUID()}.tmp`;
+
+	await fs.writeFile(written, await compact(runs));
+	await replace(written, file);
+}
+
+const folderOf = (paths: SiloPaths, user: string): string => path.join(paths.root, ...keptRunsDir(user).split("/"));
+
+const inOrder = (runs: Iterable<RunEnvelope>): RunEnvelope[] => [...runs].toSorted((one, other) => one.endedAt.localeCompare(other.endedAt));
+
+// Where a run's kept: a file of its own, so keeping one touches no other, and keeping it again replaces it.
+export const keptRunFile = (paths: SiloPaths, run: Pick<RunEnvelope, "id" | "user">): string => path.join(folderOf(paths, run.user), (slug(run.id) ?? "run") + COMPACTED);
+
+// Keep one run, whole, on this machine. A commit shares what it adds (./reduce), unless it says it's `local`.
+export async function keepRun(paths: SiloPaths, run: RunEnvelope): Promise<void> {
 	await ensureSiloDir(paths);
-	await fs.mkdir(scope === "local"
-		? paths.localRuns
-		: paths.rawRuns, { "recursive": true });
-	await fs.appendFile(path.join(paths.root, scope === "local"
-		? runsPath(envelope.user, scope)
-		: rawRunsPath(envelope.user)), envelopeLine(envelope));
+	await put(keptRunFile(paths, run), [run]);
+}
+
+// The runs kept on this machine, a user's or everyone's, oldest first; without the fields named, which aren't read.
+export async function keptRuns(paths: SiloPaths, user?: string, without: string[] = []): Promise<RunEnvelope[]> {
+	const users = user === undefined
+		? [paths.localRuns].filter((folder) => fs.existsSync(folder)).flatMap((folder) => fs.readdirSync(folder)).map((name) => path.join(paths.localRuns, name)).filter((folder) => fs.statSync(folder).isDirectory())
+		: [
+				folderOf(paths, user)
+			];
+	const found = await Promise.all(users.map(async (folder) => foundIn(folder, () => true, without)));
+
+	return inOrder(found.flatMap(({ runs }) => [
+		...runs.values()
+	]));
+}
+
+// Every run this machine has, oldest first: what everyone's shared, and its own, each once, as it ended where it's here.
+export async function allRuns(paths: SiloPaths, without: string[] = []): Promise<RunEnvelope[]> {
+	const shared = fs.existsSync(paths.runs)
+		? fs.readdirSync(paths.runs).filter((name) => name.endsWith(".jsonl")).flatMap((name) => parseRuns(fs.readFileSync(path.join(paths.runs, name))))
+		: [];
+
+	return inOrder(new Map([
+		...shared,
+		...await keptRuns(paths, undefined, without)
+	].map((run) => [run.id, run])).values());
+}
+
+// Pack a user's runs together: those with a file each, once there are many; or, given which to `keep`, all of them, and the
+// rest go. A pack is a new file, and what it took goes after it's written, but for a run that's been kept again since: so
+// two processes packing at once lose none, and a run in both is still one run.
+export async function packRuns(paths: SiloPaths, user: string, keep?: (run: RunEnvelope) => boolean): Promise<void> {
+	const folder = folderOf(paths, user);
+	const { runs, files } = await foundIn(folder, (name) => keep !== undefined || !name.startsWith(PACK));
+	const kept = inOrder(runs.values()).filter((run) => keep?.(run) ?? true);
+
+	if (keep === undefined
+		? files.size <= MANY
+		: files.size <= 1 && kept.length === runs.size) {
+		return;
+	}
+
+	if (kept.length > 0) {
+		await put(path.join(folder, PACK + crypto.randomUUID() + COMPACTED), kept);
+	}
+
+	for (const [file, mtimeMs] of files) {
+		if (fs.statSync(file, { "throwIfNoEntry": false })?.mtimeMs === mtimeMs) {
+			await fs.rm(file, { "force": true });
+		}
+	}
 }
 
 /** What this Node process runs on: Node's major version, the OS family, its cores and memory, and the machine's name
@@ -92,7 +214,8 @@ if (isEntry(import.meta)) {
 	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 
 	const root = await fs.mkdtemp(path.join(fs.tmpdir(), "silo-runs-"));
-	const paths = siloPaths(root);
+	const { storedRuns } = await import("./evidence.js");
+	const store = siloPaths(root);
 	const run = (id: string, user: string): RunEnvelope => ({
 		"type": "run",
 		"id": id,
@@ -108,42 +231,81 @@ if (isEntry(import.meta)) {
 	});
 
 	try {
-		// Nothing yet: no ledger.
-		assert.deepEqual(loadRuns(paths), []);
+		// A run is kept whole in a file of its own, and kept again it's replaced. One that's never shared says so.
+		const mine = async (without?: string[]) => (await keptRuns(store, "ada", without)).map(({ environment, ...rest }) => rest);
+		const { "environment": _, ...first } = run("a", "ada");
 
-		// Each user's runs go to their own file (collaborators never write the same one), on this machine until a commit
-		// shares them; reading takes every user's.
-		await appendRun(paths, run("a", "ada"));
-		await appendRun(paths, run("b", "ada"));
-		await appendRun(paths, run("c", "grace"));
-		assert.deepEqual(fs.readdirSync(paths.rawRuns).toSorted(), ["ada.jsonl", "grace.jsonl"]);
-
-		// A run kept local goes under local/ — out of git, so no collaborator sees it — and this machine still reads it.
-		await appendRun(paths, run("d", "ada"), "local");
-		assert.deepEqual(fs.readdirSync(paths.localRuns), ["ada.jsonl"]);
-		assert.deepEqual(loadRuns(paths).map((each) => each.id).toSorted(), ["a", "b", "c", "d"]);
-
-		// A run shared since is the same run, read once, and a collaborator's clone has only the shared ones, each with the
-		// files it ran.
-		await fs.mkdir(paths.runs);
-		await fs.writeFile(path.join(paths.runs, "ada.jsonl"), storedRuns([
-			run("a", "ada")
-		]));
-		assert.deepEqual(loadRuns(paths).map((each) => each.id).toSorted(), ["a", "b", "c", "d"]);
-		assert.deepEqual(loadRuns({
-			...paths,
-			"localRuns": path.join(root, "elsewhere"),
-			"rawRuns": path.join(root, "elsewhere")
-		}), [
+		await keepRun(store, run("a", "ada"));
+		await keepRun(store, {
+			...run("a", "ada"),
+			"exit": 1
+		});
+		await keepRun(store, {
+			...run("b", "ada"),
+			"local": true,
+			"endedAt": "2026-10-12T00:00:02.000Z"
+		});
+		await keepRun(store, run("c", "grace"));
+		assert.deepEqual(await mine(), [
+			{ ...first, "exit": 1 },
 			{
-				...run("a", "ada"),
-				"version": 1
+				...first,
+				"id": "b",
+				"endedAt": "2026-10-12T00:00:02.000Z",
+				"local": true
 			}
 		]);
+		assert.deepEqual((await mine(["files"])).map((each) => each.files), [undefined, undefined]);
+		assert.equal((await keptRuns(store)).length, 3);
+
+		// Many are packed together, by two processes at once here, with one kept again meanwhile, and each is still there once.
+		const many = Array.from({ "length": 120 }, (_run, index) => `m${String(index).padStart(3, "0")}`);
+
+		await Promise.all(many.map(async (id) => keepRun(store, run(id, "ada"))));
+		await Promise.all([
+			packRuns(store, "ada"),
+			packRuns(store, "ada"),
+			keepRun(store, {
+				...run("m007", "ada"),
+				"exit": 7
+			})
+		]);
+		assert.ok(fs.readdirSync(path.dirname(keptRunFile(store, run("a", "ada")))).length <= 3);
+		assert.deepEqual((await mine()).map((each) => each.id).toSorted(), ["a", "b", ...many]);
+		assert.equal((await mine()).find((each) => each.id === "m007").exit, 7);
+
+		// One that's being read is kept again all the same.
+		await Promise.all(Array.from({ "length": 20 }, async (_run, index) => (index % 2 === 0
+			? keepRun(store, {
+					...run("a", "ada"),
+					"exit": index / 2
+				})
+			: mine())));
+
+		// Told which to keep, the rest go.
+		await packRuns(store, "ada", (each) => each.id === "a" || each.local === true);
+		assert.deepEqual((await mine()).map((each) => each.id), ["a", "b"]);
+
+		// Every run is what's shared and what's kept here, a run in both once, as it was kept; a collaborator's clone has only
+		// what's shared.
+		await fs.mkdir(store.runs, { "recursive": true });
+		await fs.writeFile(path.join(store.runs, "grace.jsonl"), storedRuns([
+			{
+				...run("a", "ada"),
+				"exit": 1
+			},
+			run("c", "grace")
+		]));
+		assert.deepEqual((await allRuns(store)).map((each) => each.id).toSorted(), ["a", "b", "c"]);
+		assert.notEqual((await allRuns(store)).find((each) => each.id === "a").exit, 1);
+		assert.deepEqual((await allRuns({
+			...store,
+			"localRuns": path.join(root, "elsewhere")
+		})).map((each) => each.id), ["a", "c"]);
 
 		// `.silo/` is seeded as the editor seeds it: `/local/` ignored, JSONL merged by line.
-		assert.ok(fs.readFileSync(path.join(paths.siloDir, ".gitignore")).split("\n").includes("/local/"));
-		assert.equal(fs.readFileSync(path.join(paths.siloDir, ".gitattributes")), "*.jsonl merge=union\n");
+		assert.ok(fs.readFileSync(path.join(store.siloDir, ".gitignore")).split("\n").includes("/local/"));
+		assert.equal(fs.readFileSync(path.join(store.siloDir, ".gitattributes")), "*.jsonl merge=union\n");
 
 		// A Node process's environment: its class, never a fingerprint.
 		const environment = nodeEnvironment();

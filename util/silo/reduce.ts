@@ -4,9 +4,11 @@ import * as path from "node:path";
 import { isEntry } from "@brianjenkins94/util/env";
 import * as fs from "@brianjenkins94/util/fs";
 import { log } from "@brianjenkins94/util/logger";
-import { envelopeLine, environmentKey, parseEvidence, parseReachers, parseRuns, RUN_FLOORS, stableOf, storedRuns } from "./evidence.js";
+import { environmentKey, parseEvidence, parseReachers, parseRuns, RUN_FLOORS, stableOf, storedRuns } from "./evidence.js";
 import { digest } from "./graph.js";
-import { LOCAL_DIR, localReachersPathFor, localTimesDir, rawRunsPath, runsPath, runtimeOf, sharedEvidenceDir, SILO_DIR } from "./layout.js";
+import { LOCAL_DIR, localReachersPathFor, localTimesDir, runsPath, runtimeOf, sharedEvidenceDir, SILO_DIR } from "./layout.js";
+import { siloPaths } from "./paths.js";
+import { keptRuns, packRuns } from "./runs.js";
 
 // A measurement's newest readings are kept on the machine, this many; each weighs half as much every MEASURE_HALF_LIFE
 // after it.
@@ -16,6 +18,9 @@ const MEASURE_HALF_LIFE = 5;
 
 // (fewer say too little of a measurement to share)
 const FEWEST_READINGS = 3;
+
+// (what a run says of itself that stays on the machine: what it saw, and whether that's been folded into evidence)
+const UNSHARED = ["saw", "folded"];
 
 export interface Statistics { "mean": number; "median": number; "sd": number }
 
@@ -700,11 +705,13 @@ export async function reduce(root: string, user: string, present: Present = asyn
 	const held = (file: string): boolean => fs.existsSync(at(file));
 	const local = loadLocal(root).filter((each) => each.user === user);
 	const shared = new Map(loadShared(root).filter((each) => each.user === user).map((each) => [each.runtime, each]));
-	const raw = parseRuns(readText(at(rawRunsPath(user))));
+	const paths = siloPaths(root);
+
+	const mine = (await keptRuns(paths, user, UNSHARED)).filter((run) => run.local !== true);
 	const runs = [
 		...new Map([
 			...parseRuns(readText(at(runsPath(user)))),
-			...raw
+			...mine
 		].map((run) => [run.id, run])).values()
 	].toSorted((one, other) => one.endedAt.localeCompare(other.endedAt));
 	const times = at(localTimesDir(user));
@@ -797,12 +804,12 @@ export async function reduce(root: string, user: string, present: Present = asyn
 	}
 
 	const newest = new Set([
-		...Map.groupBy(raw, (run) => run.entry + "\0" + runtimeRan(run)).values()
-	].flatMap((its) => its.slice(-MOST_READINGS)));
+		...Map.groupBy(mine, (run) => run.entry + "\0" + runtimeRan(run)).values()
+	].flatMap((its) => its.slice(-MOST_READINGS)).map((run) => run.id));
+	const older = new Set(mine.map((run) => run.id).filter((id) => !newest.has(id)));
 
-	if (newest.size < raw.length) {
-		await write(at(rawRunsPath(user)), raw.filter((run) => newest.has(run)).map(envelopeLine).join(""));
-	}
+	// (one kept since the runs were read is newer than any that goes)
+	await packRuns(paths, user, (run) => !older.has(run.id));
 
 	span.end({ "files": wrote, "runs": kept.length, "of": runs.length });
 
@@ -812,7 +819,7 @@ export async function reduce(root: string, user: string, present: Present = asyn
 if (isEntry(import.meta)) {
 	const assert: typeof import("node:assert").strict = (await import("node:assert")).strict;
 	const { evidenceText, foldReached, foldValues, reachedBy, reachersText, reachKey } = await import("./evidence.js");
-	const { nodeEnvironment } = await import("./runs.js");
+	const { keepRun, nodeEnvironment } = await import("./runs.js");
 
 	const root = await fs.mkdtemp(path.join(fs.tmpdir(), "silo-reduce-"));
 	const CHROME = "default.preview.chromium-159.windows";
@@ -983,7 +990,8 @@ if (isEntry(import.meta)) {
 		assert.deepEqual(Object.keys(reached()), ["src/tabs.ts"]);
 
 		// Of the runs: each test's latest, with the files it ran, and a program's times as statistics.
-		const raw = path.join(root, rawRunsPath("ada"));
+		const paths = siloPaths(root);
+		const keepAll = async (runs: RunEnvelope[]) => Promise.all(runs.map(async (each) => keepRun(paths, each)));
 		const shared = () => parseRuns(read(runsPath("ada")));
 		const program = () => loadShared(root).flatMap((each) => each.measured).find((each) => each.program === "src/tabs.test.ts" && each.test === undefined && each.function === undefined);
 		const opens = (outcome: "pass" | "fail") => ({
@@ -992,7 +1000,7 @@ if (isEntry(import.meta)) {
 			]
 		});
 
-		await write(raw, [100, 110, 90, 105].map((ms, index) => envelopeLine(run("a" + String(index), index + 1, ms, opens("pass")))).join(""));
+		await keepAll([100, 110, 90, 105].map((ms, index) => run("a" + String(index), index + 1, ms, opens("pass"))));
 		await reduce(root, "ada");
 		assert.deepEqual(shared().map((each) => [each.id, each.files, each.tests]), [
 			[
@@ -1007,17 +1015,20 @@ if (isEntry(import.meta)) {
 		assert.deepEqual([first.runs, first.clean, first.median], [4, 4, 105]);
 
 		// One more run much like them changes no measurement; a few twice as slow do.
-		await fs.appendFile(raw, envelopeLine(run("b", 5, 102, opens("pass"))));
+		await keepRun(paths, run("b", 5, 102, opens("pass")));
 		await reduce(root, "ada");
 		assert.deepEqual(program(), first);
-		await fs.appendFile(raw, [200, 210, 205, 202].map((ms, index) => envelopeLine(run("c" + String(index), index + 6, ms, opens("fail")))).join(""));
+		await keepAll([200, 210, 205, 202].map((ms, index) => run("c" + String(index), index + 6, ms, opens("fail"))));
 		await reduce(root, "ada");
 		assert.ok(program().median >= 200);
 
 		// A run that alone reached some statement stays, however old: here, the one whose test alone drags a tab.
 		const alone = run("alone", 1, 100, { "endedAt": "2026-12-02T00:00:00.000Z" });
 
-		await fs.appendFile(raw, envelopeLine(alone) + envelopeLine({ ...alone, "id": "later", "endedAt": "2026-12-12T00:00:00.000Z" }));
+		await keepAll([
+			alone,
+			{ ...alone, "id": "later", "endedAt": "2026-12-12T00:00:00.000Z" }
+		]);
 		await reach(CHROME, alone.endedAt, {
 			"src/tabs.ts": {
 				"three": ["opens", "drags"],
@@ -1027,10 +1038,23 @@ if (isEntry(import.meta)) {
 		await reduce(root, "ada");
 		assert.ok(shared().some((each) => each.id === "alone"));
 
-		// The machine keeps each program's newest readings, not every one.
-		await write(raw, Array.from({ "length": 30 }, (_, index) => envelopeLine(run("d" + String(index), index + 1, 100))).join(""));
+		// The machine keeps each program's newest readings, not every one, and shares none that says it's local, nor what a run
+		// saw.
+		await keepAll(Array.from({ "length": 30 }, (_, index) => ({
+			...run("d" + String(index), index + 1, 100, { "entry": "src/newer.ts" }),
+			"saw": {}
+		})));
+		await keepRun(paths, {
+			...run("used", 40, 100, { "entry": "src/used.ts" }),
+			"local": true
+		});
 		await reduce(root, "ada");
-		assert.deepEqual(parseRuns(readText(raw)).map((each) => each.id), Array.from({ "length": MOST_READINGS }, (_, index) => "d" + String(index + 10)));
+		assert.deepEqual((await keptRuns(paths, "ada")).map((each) => each.id).filter((id) => id.startsWith("d") || id === "used"), [
+			...Array.from({ "length": MOST_READINGS }, (_, index) => "d" + String(index + 10)),
+			"used"
+		]);
+		assert.equal(shared().some((each) => each.id === "used" || "saw" in each), false);
+		assert.ok(shared().some((each) => each.id === "d29"));
 
 		// A function's own time, over a program's profiles: one a profile didn't sample took none that run, and one most
 		// didn't sample isn't shared.
