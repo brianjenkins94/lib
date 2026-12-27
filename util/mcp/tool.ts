@@ -609,15 +609,38 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			}
 		};
 
-		return yieldMs === undefined
+		return withSaid(server, yieldMs === undefined
 			? answer()
 			: callsOf(server).yielding({
 					"tool": name,
 					"answer": answer(),
 					"said": () => said,
 					"stop": () => { stopping.abort(new Error("The call was stopped.")); }
-				}, yieldMs);
+				}, yieldMs));
 	};
+}
+
+const serverSays = new WeakMap<McpServer, () => Promise<string | undefined>>();
+
+/** What a server has to say to its agent, asked at each answer and added after it: nothing else reaches an agent that
+ *  isn't listening. */
+export function configureServerSays(server: McpServer, says: () => Promise<string | undefined>): void {
+	serverSays.set(server, says);
+}
+
+async function withSaid(server: McpServer, answer: Promise<ToolResult>): Promise<ToolResult> {
+	const result = await answer;
+	const said = await serverSays.get(server)?.().catch(() => undefined);
+
+	return said === undefined
+		? result
+		: {
+				...result,
+				"content": [
+					...result.content,
+					{ "type": "text", "text": said }
+				]
+			};
 }
 
 const runningCalls = new WeakMap<McpServer, Calls>();

@@ -1,0 +1,9 @@
+{
+  "title": "reflow-ts runs jobs",
+  "features": [
+    "F-39"
+  ],
+  "context": "Work that asks an agent something waits for as long as that takes, past the end of the process that asked where that's wanted, so its steps, its questions and their answers are kept, and it goes on from them. The editor's save needs the same steps, reused answers and stopping, in a browser (its D-77).",
+  "decision": "Jobs run on reflow-ts (https://github.com/danfry1/reflow-ts, MIT), and only util/jobs knows it: what uses it gives it named functions. Jobs are in memory, and a storage that outlives the process is whoever wants one's to give (the user, 2026-12-27). It's a peer of util, so only what uses jobs installs it.",
+  "consequences": "It's young: 0.11, and a workflow written as a function is its beta, so a release may change it, and util/jobs is the one place to follow. A job's code runs again from its top as it goes on, so what it does between its steps has to come out the same. With a storage that outlives it, a step a killed process was in the middle of runs again, once its 30 s lease is over."
+}
