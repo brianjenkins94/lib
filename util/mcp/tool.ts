@@ -12,7 +12,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import * as path from "node:path";
-import * as fs from "@brianjenkins94/util/fs";
 import { shortHash } from "@brianjenkins94/util/hash";
 import { z } from "zod";
 // The broker scope leaf (zero-dep ALS) — the Vite plugin's rewritten node:fs/child_process shim reads the same
@@ -24,11 +23,10 @@ import { sinks } from "@brianjenkins94/util/logger";
 // The run ledger and the policy (util/silo) — parser-free (util/fs only), so recording/gating never pulls the analysis.
 import type { Confidence, RunEnvelope } from "@brianjenkins94/util/silo/evidence";
 import type { SiloPaths } from "@brianjenkins94/util/silo/paths";
-import type { Policy } from "@brianjenkins94/util/silo/policy";
 import { confidence } from "@brianjenkins94/util/silo/evidence";
-import { policyPath, userPolicyPath } from "@brianjenkins94/util/silo/layout";
 import { siloPaths } from "@brianjenkins94/util/silo/paths";
-import { parsePolicy, ruleFor, withRule } from "@brianjenkins94/util/silo/policy";
+import { ruleFor } from "@brianjenkins94/util/silo/policy";
+import { keepAlways, policyOf } from "@brianjenkins94/util/silo/policy-files";
 import { allRuns, gitUser, keepRun, nodeEnvironment, packRuns } from "@brianjenkins94/util/silo/runs";
 // The broker's shared decision core (BERNARD redline + JUDICIAL) — reused for runtime net + fs gating.
 import type { Calls } from "./calls";
@@ -354,9 +352,6 @@ function makeGates(name: string, paths: SiloPaths | undefined, approved: string[
 	const user = (): string => (paths === undefined
 		? "local"
 		: gitUser(paths.root) ?? "local");
-	const read = (file: string): Policy => parsePolicy(fs.existsSync(file)
-		? fs.readFileSync(file)
-		: "");
 	// The person's rules first, then the contract's: the first deciding one decides.
 	const policyDecides = (capScope: string): string | undefined => {
 		if (paths === undefined) {
@@ -364,12 +359,8 @@ function makeGates(name: string, paths: SiloPaths | undefined, approved: string[
 		}
 
 		const { capability, resource } = callOf(capScope);
-		const rules = [
-			userPolicyPath(user()),
-			policyPath()
-		].flatMap((layout) => read(path.join(paths.root, layout)).rules);
 
-		return ruleFor({ "version": 1, "rules": rules }, { ...about, "capability": capability, "resource": resource }, ["allow", "deny", "skip"])?.then.find((step) => ["allow", "deny", "skip"].includes(step.action_id))?.action_id;
+		return ruleFor(policyOf(paths.root, user()), { ...about, "capability": capability, "resource": resource }, ["allow", "deny", "skip"])?.then.find((step) => ["allow", "deny", "skip"].includes(step.action_id))?.action_id;
 	};
 
 	const persist = (capScope: string): void => {
@@ -379,10 +370,8 @@ function makeGates(name: string, paths: SiloPaths | undefined, approved: string[
 
 		try {
 			const { capability, resource } = callOf(capScope);
-			const file = path.join(paths.root, userPolicyPath(user()));
 
-			fs.mkdirSync(path.dirname(file), { "recursive": true });
-			fs.writeFileSync(file, JSON.stringify(withRule(read(file), capability, resource, "allow", new Date().toISOString(), about), null, "\t") + "\n");
+			keepAlways(paths.root, user(), capability, resource, "allow", about);
 		} catch {}
 	};
 
