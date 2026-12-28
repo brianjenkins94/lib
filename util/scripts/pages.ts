@@ -268,6 +268,11 @@ if (isEntry(import.meta)) {
 		// Patterns are listed and shown as they're worked beside, and are in nothing that's built.
 		assert.ok(Object.entries(listed).every(([file, contents]) => !file.includes("patterns") && !contents.includes("patterns/app") && !contents.includes("Kept to refer to")));
 
+		await writeFiles(path.join(directory, "inline"), {
+			"index.html": Buffer.from("<!DOCTYPE html><script type=\"module\">import \"./main.ts\";</script>"),
+			"main.ts": Buffer.from("document.body.append(\"served\");")
+		});
+
 		const { getViteDevServer, serve } = await import("@brianjenkins94/util/vite/dev");
 		const server = await serve(directory, 0, { "watch": false });
 
@@ -276,6 +281,13 @@ if (isEntry(import.meta)) {
 
 			assert.ok((await pageAt("components/patterns/app/comments/index.html")).includes("aria-label=\"Someone else's\""));
 			assert.equal((await fetch(server.url + "components/patterns/app/missing/index.html")).status, 404);
+
+			// A script written in a page is served as one, at the page's folder too.
+			const [, script] = /src="([^"]+html-proxy[^"]+)"/u.exec(await pageAt("inline/"));
+			const inline = await fetch(new URL(script.replaceAll("&amp;", "&"), server.url));
+
+			assert.equal(inline.headers.get("content-type"), "text/javascript");
+			assert.ok((await inline.text()).includes("/inline/main.ts"));
 
 			// A test's server watches nothing, or what other tests write would reload its page.
 			assert.deepEqual((await getViteDevServer(directory)).watcher.getWatched(), {});

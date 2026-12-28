@@ -206,7 +206,7 @@ export async function serve(appRoot: string, port = 5173, { page = "", watch = t
 					return;
 				}
 
-				const html = await vite.transformIndexHtml(req.url ?? "/", await fs.readFile(path.join(appRoot, file)));
+				const html = await vite.transformIndexHtml("/" + file, await fs.readFile(path.join(appRoot, file)), req.url);
 
 				res.setHeader("content-type", "text/html");
 				res.end(html);
