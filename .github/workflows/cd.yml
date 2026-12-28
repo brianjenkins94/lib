@@ -23,7 +23,9 @@
   "jobs": {
     "cd": {
       # Only after a manual dispatch or a successful CI run on main (workflow_run fires on failure too).
-      "if": "${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}",
+      # Not a pull request's: one from a fork's own main passes the branch filter above, with the fork's code, which the
+      # smoke test would run too.
+      "if": "${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}",
       # The same reusable deploy + release model as every other repo: one draft per released workspace at its
       # last published release + 1, promoted by bumping that workspace's package.json.version; util-publish
       # attaches the tarball and publishes a promote. lib runs its OWN util-publish source (it has no bins), and

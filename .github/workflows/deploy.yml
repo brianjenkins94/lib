@@ -29,6 +29,8 @@
   },
   "jobs": {
     "deploy": {
+      # Never a pull request's CI, whatever the caller's own gate lets by: its commit is the fork's.
+      "if": "${{ github.event.workflow_run.event != 'pull_request' }}",
       "runs-on": "ubuntu-latest",
       "environment": {
         "name": "github-pages",
