@@ -274,11 +274,11 @@ if (isEntry(import.meta)) {
 		assert.deepEqual((await mine()).map((each) => each.id).toSorted(), ["a", "b", ...many]);
 		assert.equal((await mine()).find((each) => each.id === "m007").exit, 7);
 
-		// One that's being read is kept again all the same.
+		// One that's being read is kept again all the same. (none exits 1, as the shared one does below)
 		await Promise.all(Array.from({ "length": 20 }, async (_run, index) => (index % 2 === 0
 			? keepRun(store, {
 					...run("a", "ada"),
-					"exit": index / 2
+					"exit": 2 + index / 2
 				})
 			: mine())));
 
