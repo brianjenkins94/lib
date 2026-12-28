@@ -155,7 +155,12 @@ export function componentPages(): Plugin {
 					"optimizeDeps": { "entries": [EXAMPLES, "*/" + EXAMPLES, "*/index.html"].map((file) => path.posix.join(path.relative(at, folder).replaceAll("\\", "/"), file)),
 						// (found late, they'd reload the page)
 						"include": command === "serve"
-							? elementsIn(patternsIn(folder).map((name) => fs.readFileSync(path.join(folder, name + ".html"))).join(""), at).map((file) => "@awesome.me/webawesome/dist/" + file)
+							? [
+								...hasExamples(folder)
+									? []
+									: WEB_AWESOME.filter((file) => file.endsWith(".js")),
+								...elementsIn(patternsIn(folder).map((name) => fs.readFileSync(path.join(folder, name + ".html"))).join(""), at)
+							].map((file) => "@awesome.me/webawesome/dist/" + file)
 							: []
 					},
 					// (one that doesn't watch stays so: to a test's, any file another test writes would reload its page halfway)
