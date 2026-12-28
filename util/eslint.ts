@@ -258,7 +258,8 @@ const unsure = {
 	"ts/no-unsafe-assignment": "off",
 	"ts/no-unsafe-argument": "off",
 	"ts/no-unsafe-return": "off",
-	"ts/no-unsafe-type-assertion": "off"
+	"ts/no-unsafe-type-assertion": "off",
+	"ts/no-unsafe-operand": "off"
 };
 
 const disabled = {
@@ -306,7 +307,10 @@ const disabled = {
 	"ts/no-unnecessary-condition": "off",
 	"ts/no-unnecessary-boolean-literal-compare": "off",
 	"ts/no-useless-default-assignment": "off",
-	"ts/prefer-nullish-coalescing": "off"
+	"ts/prefer-nullish-coalescing": "off",
+	// Neither leaves a sentence with elements in it alone, and no option of theirs does.
+	"style/jsx-one-expression-per-line": "off", // its fix drops the space before an element: "signed in by {method}" was saved as "signed in bygithub". It writes the space back as `{" "}` in a second fix that touches the first, and ESLint applies only one of two that touch
+	"style/jsx-newline": "off" // puts a blank line in the middle of a sentence that wraps, and undoes its own fix, so a save never settles
 };
 
 // stupid = rules that were NEVER going to be useful — pure noise that only fired because we turned on
