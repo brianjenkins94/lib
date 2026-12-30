@@ -162,6 +162,10 @@ say why. This section holds only what a linter can't check.
   and is also the active span in a runtime's tracer (`setTracer`, for Workers or OpenTelemetry).
 - **What only CI does sits behind `isCI`** from `@brianjenkins94/util/env`: releasing, minifying, a repository
   checking itself. Not what's run while developing, though, where it would mean typing `CI=true` before every run.
+- **Nothing is sent by a way with an arbitrary length limit:** an address, a header, a referrer or a buffer of a fixed size
+  works until something longer comes, and then cuts it short or refuses it, far from the cause. What can grow goes in a
+  body, a message or memory that grows, and what's asked is told by who asked, not by text that can be cut. Another's
+  interface that leaves no choice, like esm.sh's addresses, is the exception.
 - **Few dependencies:** an optional one is imported where it's used, in a `try`, so the rest works without it.
 
 ## Common code
