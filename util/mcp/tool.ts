@@ -9,8 +9,6 @@
  * it and stay SDK-free for HTTP-only consumers, and `util/mcp` can build on it without a cycle.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import * as path from "node:path";
 import { shortHash } from "@brianjenkins94/util/hash";
 import { z } from "zod";
@@ -32,6 +30,41 @@ import { allRuns, gitUser, keepRun, nodeEnvironment, packRuns } from "@brianjenk
 import type { Calls } from "./calls";
 import { judicial, redline } from "@brianjenkins94/util/silo/enforce/decide.mjs";
 import { createCalls } from "./calls";
+
+// What a tool needs of the server it's on, which the SDK's McpServer has in its first version and its second alike.
+export interface McpServer {
+	// eslint-disable-next-line ts/no-explicit-any -- Each version types a tool's config and callback by its schema, in its own way.
+	"registerTool": (name: string, config: any, callback: any) => ToolHandle;
+	"server": {
+		"onclose"?: () => void;
+		// eslint-disable-next-line ts/no-explicit-any -- As above: the requestedSchema each takes is narrower than the JSON Schema a tool passes.
+		"elicitInput": (params: any, options?: { "relatedRequestId"?: number | string }) => Promise<ElicitResult>;
+		// eslint-disable-next-line ts/no-explicit-any -- As above: each names the levels as its own.
+		"sendLoggingMessage": (params: any) => Promise<void>;
+	};
+}
+
+export interface ElicitResult { "action": "accept" | "cancel" | "decline"; "content"?: Record<string, unknown> }
+
+interface ToolHandle { "remove": () => void }
+
+interface Request {
+	"id": number | string;
+	"signal": AbortSignal;
+	"_meta"?: { "progressToken"?: number | string };
+	"notify": (notification: { "method": string; "params": object }) => Promise<void>;
+}
+
+// A call's request, as each of the SDK's versions hands it to the callback: its second's is under mcpReq.
+// eslint-disable-next-line ts/no-explicit-any -- Neither version's type is imported, as a server brings one of them.
+function requestOf(extra: any): Request {
+	return extra.mcpReq ?? {
+		"id": extra.requestId,
+		"signal": extra.signal,
+		"_meta": extra._meta,
+		"notify": extra.sendNotification
+	};
+}
 
 export interface ToolResult { "content": { "type": "text"; "text": string }[]; "isError"?: boolean }
 
@@ -494,6 +527,7 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 
 		delete toolArgs._approved;
 
+		const request = requestOf(extra);
 		let candidate: McpTool | undefined;
 
 		try {
@@ -520,14 +554,13 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 
 		const context: ToolContext = {
 			"signal": yieldMs === undefined
-				? extra.signal
-				: AbortSignal.any([extra.signal, stopping.signal]),
+				? request.signal
+				: AbortSignal.any([request.signal, stopping.signal]),
 			// Raw elicitation — still used by tools that request structured input (e.g. admin_review_discoveries).
 			// NOTE: agent-driven calls auto-decline in some clients (incl. Claude Code); prefer `confirm` (MRTR).
 			"elicit": (params) => server.server.elicitInput(
-				// eslint-disable-next-line ts/no-explicit-any -- The SDK's requestedSchema type is narrower than the JSON Schema a tool passes.
-				{ "message": params.message, "requestedSchema": (params.requestedSchema ?? CONFIRM_SCHEMA) as any },
-				{ "relatedRequestId": extra.requestId }
+				{ "message": params.message, "requestedSchema": params.requestedSchema ?? CONFIRM_SCHEMA },
+				{ "relatedRequestId": request.id }
 			),
 			// MRTR yes/no gate: true only if this prompt's key was already approved, else throw → re-invoke result.
 			// key defaults to the message; a tool with a dynamic prompt passes a stable key so it stays matchable.
@@ -544,14 +577,14 @@ export function makeToolCallback(server: McpServer, name: string, resolve: () =>
 			"progress": (progress, total, saying) => {
 				said = saying ?? said;
 
-				const token = (extra)._meta?.progressToken;
+				const token = request._meta?.progressToken;
 
 				if (token === undefined) {
 					return;
 				}
 
 				// eslint-disable-next-line no-void -- Progress is fire-and-forget: the tool goes on without waiting for the client to get it.
-				void (extra).sendNotification?.({
+				void request.notify({
 					"method": "notifications/progress",
 					"params": {
 						"progressToken": token,
@@ -675,13 +708,8 @@ function callsOf(server: McpServer): Calls {
 /** Appended to every tool's inputSchema so a re-invocation can carry the approved confirmations (MRTR). */
 const APPROVED_FIELD = z.array(z.string()).optional().describe("Internal (MRTR): confirmation prompts the user has approved; supply when re-invoking after a CONFIRMATION REQUIRED result.");
 
-// The SDK RegisteredTool handle per name per server, kept so a tool can be UPDATED in place later (updateTool), or
-// removed (removeTool), rather than only added. WeakMap-keyed on the server so it's collected with it.
-interface ToolHandle {
-	"update": (updates: Record<string, unknown>) => void;
-	"remove": () => void;
-}
-
+// The SDK RegisteredTool handle per name per server, kept so a tool can be replaced later (updateTool), or removed
+// (removeTool), rather than only added. WeakMap-keyed on the server so it's collected with it.
 const registeredTools = new WeakMap<McpServer, Map<string, ToolHandle>>();
 
 function registryFor(server: McpServer): Map<string, ToolHandle> {
@@ -705,8 +733,7 @@ export function registerResolvingTool(server: McpServer, name: string, config: M
 		...(config.inputSchema ?? {}),
 		"_approved": APPROVED_FIELD
 	};
-	// eslint-disable-next-line ts/no-explicit-any -- The SDK types a tool's config by its zod shape, which a tool's plain inputSchema record isn't.
-	const registered = server.registerTool(name, { ...config, "inputSchema": inputSchema } as any, makeToolCallback(server, name, resolve));
+	const registered = server.registerTool(name, { ...config, "inputSchema": inputSchema }, makeToolCallback(server, name, resolve));
 
 	registryFor(server).set(name, registered);
 }
@@ -717,33 +744,13 @@ export function registerTool(server: McpServer, tool: McpTool): void {
 }
 
 /**
- * Upsert a tool on the LIVE server: if `tool.name` is already registered, UPDATE its definition in place
- * (title/description/input schema/handler) and notify the client (tools/list_changed); otherwise add it
- * fresh. Lets a re-derived tool (e.g. now paginated → a different handler + schema) replace the running one
- * with no restart. Falls back to a fresh registration if the name isn't tracked (e.g. a stale handle).
+ * Upsert a tool on the LIVE server: if `tool.name` is already registered, replace it (title/description/input
+ * schema/handler) and notify the client (tools/list_changed); otherwise add it fresh. Lets a re-derived tool (e.g. now
+ * paginated → a different handler + schema) replace the running one with no restart.
  */
 export function updateTool(server: McpServer, tool: McpTool): void {
-	const existing = registryFor(server).get(tool.name);
-
-	if (existing === undefined) {
-		registerTool(server, tool);
-
-		return;
-	}
-
-	if (tool.config.yieldMs !== undefined) {
-		callsOf(server);
-	}
-
-	existing.update({
-		"title": tool.config.title,
-		"description": tool.config.description,
-		"paramsSchema": {
-			...(tool.config.inputSchema ?? {}),
-			"_approved": APPROVED_FIELD
-		},
-		"callback": makeToolCallback(server, tool.name, () => tool)
-	});
+	removeTool(server, tool.name);
+	registerTool(server, tool);
 }
 
 /** Remove tool `name` from the LIVE server and notify the client (tools/list_changed) — e.g. a tool whose provider

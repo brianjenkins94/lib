@@ -1,0 +1,5 @@
+{
+  "title": "serveMcp goes, or moves to the SDK's second version",
+  "why": "serveMcp, mountMcp and the bridge behind them (util/mcp/index.ts, bridge.ts), about 360 lines, serve tools on the MCP SDK's first version, and nothing calls them: the editor's debug-mcp, the one server there is, makes its own on the second and takes only util/mcp/tool and jobs. Deleted, the SDK stops being util's to need; kept, they're worth moving over once a server wants them.",
+  "parent": "F-21"
+}

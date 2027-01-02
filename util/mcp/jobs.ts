@@ -1,5 +1,5 @@
 import type { Jobs, Listed } from "@brianjenkins94/util/jobs";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "./tool";
 import { isEntry } from "@brianjenkins94/util/env";
 import { sleep } from "@brianjenkins94/util/sleep";
 import { z } from "zod";

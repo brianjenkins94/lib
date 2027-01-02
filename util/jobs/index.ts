@@ -39,8 +39,8 @@ export interface Listed {
 export interface Started { "id": Promise<string>; "done": Promise<boolean>; "stop": () => Promise<boolean> }
 
 export interface Jobs<T extends Record<string, Job> = Record<string, Job>> {
-	// (`done` says whether it got to its end, or was stopped before)
-	"start": <K extends string & keyof T>(job: K, input: Parameters<T[K]>[0]) => Started;
+	// (`done` says whether it got to its end, or was stopped before; one started again under the same `key` is the one there is)
+	"start": <K extends string & keyof T>(job: K, input: Parameters<T[K]>[0], key?: string) => Started;
 	"list": () => Promise<Listed[]>;
 	// (whether the question was still there to answer)
 	"answer": (question: string, answer: Answer) => Promise<boolean>;
@@ -154,8 +154,10 @@ export function createJobs<const T extends Record<string, Job>>(jobs: T, { stora
 	}
 
 	return {
-		"start": function(job, input) {
-			const id = ready.then(async () => (await engine.enqueue(job, input as never)).id);
+		"start": function(job, input, key) {
+			const id = ready.then(async () => (await engine.enqueue(job, input as never, key === undefined
+				? undefined
+				: { "idempotencyKey": key })).id);
 			const done = (async function() {
 				const { status, error } = await engine.waitForRun(await id);
 
@@ -281,8 +283,9 @@ if (isEntry(import.meta)) {
 	const asked = async (from: ReturnType<typeof kept>) => until("it asks", async () => (await from.list()).find((each) => each.asks !== undefined), { "intervalMs": 10 });
 	const before = kept();
 
-	before.start("judge", null);
-	await asked(before);
+	// (started twice under one key, it's one job)
+	before.start("judge", null, "once");
+	assert.equal(await before.start("judge", null, "once").id, (await asked(before)).id);
 	await before.close();
 
 	const after = kept();
