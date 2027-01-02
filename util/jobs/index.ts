@@ -39,7 +39,7 @@ export interface Listed {
 export interface Started { "id": Promise<string>; "done": Promise<boolean>; "stop": () => Promise<boolean> }
 
 export interface Jobs<T extends Record<string, Job> = Record<string, Job>> {
-	// (`done` says whether it got to its end, or was stopped before; one started again under the same `key` is the one there is)
+	// (`done` says whether it got to its end, or was stopped or closed before; one started again under the same `key` is the one there is)
 	"start": <K extends string & keyof T>(job: K, input: Parameters<T[K]>[0], key?: string) => Started;
 	"list": () => Promise<Listed[]>;
 	// (whether the question was still there to answer)
@@ -117,6 +117,7 @@ export function createJobs<const T extends Record<string, Job>>(jobs: T, { stora
 		}
 	});
 	const ready = engine.start();
+	const closed = new AbortController();
 	const answered = new Set<string>();
 
 	async function stop(id: string): Promise<boolean> {
@@ -159,7 +160,19 @@ export function createJobs<const T extends Record<string, Job>>(jobs: T, { stora
 				? undefined
 				: { "idempotencyKey": key })).id);
 			const done = (async function() {
-				const { status, error } = await engine.waitForRun(await id);
+				const run = await engine.waitForRun(await id, { "signal": closed.signal }).catch(function(error: unknown) {
+					if (closed.signal.aborted) {
+						return undefined;
+					}
+
+					throw error;
+				});
+
+				if (run === undefined) {
+					return false;
+				}
+
+				const { status, error } = run;
 
 				await engine.prune({ "olderThan": DONE_FOR });
 
@@ -194,6 +207,7 @@ export function createJobs<const T extends Record<string, Job>>(jobs: T, { stora
 		"close": async function() {
 			await ready;
 			await engine.stop();
+			closed.abort();
 		}
 	};
 }
@@ -284,9 +298,12 @@ if (isEntry(import.meta)) {
 	const before = kept();
 
 	// (started twice under one key, it's one job)
-	before.start("judge", null, "once");
+	const waited = before.start("judge", null, "once");
+
 	assert.equal(await before.start("judge", null, "once").id, (await asked(before)).id);
 	await before.close();
+	// (nothing goes on waiting for it here, which would keep the process)
+	assert.equal(await waited.done, false);
 
 	const after = kept();
 
